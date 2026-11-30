@@ -3,6 +3,7 @@
 # found in the LICENSE file.
 import argparse
 import base64
+import json
 import pathlib
 from typing import TYPE_CHECKING, Any
 from unittest import mock
@@ -98,6 +99,24 @@ class WprReplayNetworkTestCase(BaseCrossbenchTestCase):
     network = self._create_remote_network()
     server = self._create_remote_server(network)
     self.assertNotIn("--no_archive_certificates", server.cmd)
+
+  def test_remote_server_gets_injected_script_next_to_rules_file(self):
+    rules_file = pth.LocalPath("/rules/rules.json")
+    script = pth.LocalPath("/rules/dismiss.js")
+    rules = [
+      {"URLPattern": "https://example.com/", "InjectedScript": "dismiss.js"}
+    ]
+    self.fs.create_file(script, contents="console.log(1);")
+    self.fs.create_file(rules_file, contents=json.dumps(rules))
+    network = self._create_remote_network(
+      response_transformations_file=rules_file
+    )
+    server = self._create_remote_server(network)
+    remote_rules_file = pth.AnyPath("/remote/tmp/rules.json")
+    self.assertIn(f"--rules_file={remote_rules_file}", server.cmd)
+    # WPR looks for the script next to the rules file.
+    remote_script = remote_rules_file.parent / "dismiss.js"
+    self.assertTrue(self.platform.is_file(remote_script))
 
   def test_validate_chromium_browser(self):
     network = self._create_network()

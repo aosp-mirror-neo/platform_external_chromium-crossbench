@@ -5,6 +5,7 @@
 import json
 import unittest
 
+from crossbench import path as pth
 from crossbench.benchmarks.web_power.wpr_helpers import WprBannerDismisser
 from tests import test_helper
 
@@ -51,7 +52,11 @@ class WprBannerDismisserTestCase(unittest.TestCase):
     with rules_file.open("r", encoding="utf-8") as f:
       (rule,) = json.load(f)
     self.assertEqual(rule["URLPattern"], target_url)
-    injected_script = rules_file.parent / rule["InjectedScript"]
+    # The rule must hold a bare file name, and the script must sit next to
+    # the rules file. That still works after both are copied to a device.
+    script_name = rule["InjectedScript"]
+    self.assertEqual(pth.LocalPath(script_name).name, script_name)
+    injected_script = rules_file.parent / script_name
     self.assertTrue(injected_script.exists())
     self.assertEqual(injected_script.read_text(encoding="utf-8"), js_payload)
 

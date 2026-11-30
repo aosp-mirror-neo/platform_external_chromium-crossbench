@@ -68,7 +68,10 @@ class WprBannerDismisser:
       sf.write(js_payload)
       script_path = sf.name
       atexit.register(pth.LocalPath(script_path).unlink, missing_ok=True)
-    rules = [{"URLPattern": target_url, "InjectedScript": script_path}]
+    # Only the script's file name goes into the rules file. WPR then looks
+    # for the script next to the rules file, which also works on a device.
+    script_name = pth.LocalPath(script_path).name
+    rules = [{"URLPattern": target_url, "InjectedScript": script_name}]
     with tempfile.NamedTemporaryFile(
       mode="w", encoding=_ENCODING, suffix=".json", delete=False
     ) as rf:
