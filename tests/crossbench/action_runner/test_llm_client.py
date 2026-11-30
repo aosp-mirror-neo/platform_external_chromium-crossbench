@@ -120,7 +120,7 @@ class LlmConversationClientTestCase(unittest.TestCase):
     )
     self.assertEqual(
       default_client._config.media_resolution,
-      types.MediaResolution.MEDIA_RESOLUTION_MEDIUM,
+      types.MediaResolution.MEDIA_RESOLUTION_HIGH,
     )
     assert default_client._config.thinking_config is not None
     self.assertEqual(

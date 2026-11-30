@@ -169,7 +169,7 @@ class LlmConversationClient:
         system_instruction=system_instruction,
         temperature=temperature,
         response_mime_type="application/json",
-        media_resolution=types.MediaResolution.MEDIA_RESOLUTION_MEDIUM,
+        media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH,
         thinking_config=types.ThinkingConfig(thinking_budget=thinking_budget),
         http_options=self._http_options,
       )
