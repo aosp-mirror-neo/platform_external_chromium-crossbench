@@ -240,22 +240,31 @@ class PerfettoProbeContext(
     )
     atexit.register(self._stop_perfetto)
 
+  def _stop_timeout(self) -> dt.timedelta:
+    trace_config = self._active_trace_config
+    config_timeouts = dt.timedelta(
+      milliseconds=(
+        trace_config.data_source_stop_timeout_ms + trace_config.flush_timeout_ms
+      )
+    )
+    return PERFETTO_STOP_TIMEOUT + config_timeouts
+
   def _stop_perfetto(self) -> None:
     if not self._perfetto_pid:
       return
     atexit.unregister(self._stop_perfetto)
     # TODO(cbruni): replace with terminate_gracefully
     self.browser_platform.terminate(self._perfetto_pid)
+    stop_timeout = self._stop_timeout()
     try:
-      for _ in self.run.wait_range(
-        1, PERFETTO_STOP_TIMEOUT
-      ).wait_with_backoff():
+      for _ in self.run.wait_range(1, stop_timeout).wait_with_backoff():
         if not self.browser_platform.process_info(self._perfetto_pid):
           break
     except TimeoutError:
       logging.error(
-        "perfetto process did not stop after %sThe trace might be incomplete.",
-        PERFETTO_STOP_TIMEOUT,
+        "perfetto process did not stop after %s. "
+        "The trace might be incomplete.",
+        stop_timeout,
       )
     self._perfetto_pid = None
 

@@ -34,6 +34,7 @@ from crossbench.probes.cb_perfetto.chrome_triggers import (
 from crossbench.probes.cb_perfetto.context.android import (
   AndroidPerfettoProbeContext,
 )
+from crossbench.probes.cb_perfetto.context.base import PERFETTO_STOP_TIMEOUT
 from crossbench.probes.cb_perfetto.context.chromeos import (
   ChromeOsPerfettoProbeContext,
 )
@@ -243,6 +244,14 @@ class PerfettoProbeTestCase(unittest.TestCase):
         probe_c = PerfettoProbe.parse_str(str(config_file))
         self.assertEqual(probe_a.trace_config, probe_b.trace_config)
         self.assertEqual(probe_a.trace_config, probe_c.trace_config)
+        if probe_b.trace_config.write_into_file:
+          for buf in probe_b.trace_config.buffers:
+            self.assertNotEqual(
+              buf.fill_policy,
+              trace_config_pb2.TraceConfig.BufferConfig.FillPolicy.DISCARD,
+              "write_into_file must not be combined with DISCARD buffers "
+              "(triggers Perfetto config_write_into_file_discard data loss).",
+            )
         for data_source in probe_b.trace_config.data_sources:
           config = data_source.config
           self.assertNotEqual(
@@ -885,6 +894,68 @@ class PerfettoProbeContextTestCase(
     )
     self.assertEqual(
       anomalies_json[1]["perfetto_snapshot_label"], "trigger_laggy_input_2"
+    )
+
+  def test_stop_timeout_default(self) -> None:
+    default_probe = PerfettoProbe.parse_str("v8")
+    default_context, _, _ = self._create_desktop_context(default_probe)
+    self.assertEqual(default_context._stop_timeout(), PERFETTO_STOP_TIMEOUT)
+
+  def test_stop_timeout_webview_shell_heapdump_preset(self) -> None:
+    probe = PerfettoProbe.parse_str("webview_shell_heapdump")
+    trace_config = probe.trace_config
+    self.assertTrue(trace_config.write_into_file)
+    self.assertEqual(trace_config.data_source_stop_timeout_ms, 15000)
+    self.assertEqual(
+      trace_config.buffers[0].fill_policy,
+      trace_config_pb2.TraceConfig.BufferConfig.FillPolicy.RING_BUFFER,
+    )
+    context, _, _ = self._create_desktop_context(probe)
+    self.assertEqual(
+      context._stop_timeout(),
+      PERFETTO_STOP_TIMEOUT + dt.timedelta(seconds=15),
+    )
+
+  def test_stop_timeout_includes_trace_config_timeouts(self) -> None:
+    trace_config = trace_config_pb2.TraceConfig(
+      data_source_stop_timeout_ms=15000,
+      flush_timeout_ms=5000,
+    )
+    probe = PerfettoProbe(trace_config=trace_config)
+    context, platform, _ = self._create_desktop_context(probe)
+    expected_timeout = PERFETTO_STOP_TIMEOUT + dt.timedelta(seconds=20)
+    self.assertEqual(context._stop_timeout(), expected_timeout)
+
+    platform.expect_sh("tracebox", "traced", "traced_probes", result="")
+    context.setup()
+    platform.expect_sh(
+      "tracebox",
+      "perfetto",
+      "--background",
+      "--config",
+      str(context.run.out_dir / "perfetto_config.textproto"),
+      "--txt",
+      "--out",
+      str(context.run.out_dir / "perfetto.trace.pb"),
+      result="123",
+    )
+    context.start()
+
+    mock_wait_range = mock.Mock()
+    mock_wait_range.wait_with_backoff.side_effect = TimeoutError("timed out")
+    with (
+      mock.patch.object(
+        context.run, "wait_range", return_value=mock_wait_range
+      ) as mock_run_wait_range,
+      self.assertLogs(level=logging.ERROR) as cm,
+    ):
+      context.stop()
+
+    mock_run_wait_range.assert_called_once_with(1, expected_timeout)
+    self.assertIn(
+      f"perfetto process did not stop after {expected_timeout}. "
+      "The trace might be incomplete.",
+      cm.output[0],
     )
 
 
