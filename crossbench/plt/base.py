@@ -363,6 +363,10 @@ class Platform(abc.ABC):
     return False
 
   @property
+  def is_desktop(self) -> bool:
+    return not (self.is_android or self.is_ios)
+
+  @property
   def environ(self) -> Environ:
     self.assert_is_local()
     return LocalEnviron()

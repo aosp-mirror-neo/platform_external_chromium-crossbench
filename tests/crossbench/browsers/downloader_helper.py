@@ -69,6 +69,7 @@ class AbstractDownloaderTestCase(BaseCrossbenchTestCase, metaclass=abc.ABCMeta):
   def _create_mock_adb(self) -> mock.Mock:
     adb = mock.Mock(spec=Adb)
     adb.packages.return_value = []
+    adb.getprop.return_value = ""
     return adb
 
   def _fake_adb_install_package(self, package_name: str) -> None:

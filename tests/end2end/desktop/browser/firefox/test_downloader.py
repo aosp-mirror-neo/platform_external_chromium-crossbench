@@ -32,7 +32,9 @@ class FirefoxDownloaderTestCase:
   ) -> pathlib.Path:
     app_path: pathlib.Path
     with tmp_platform_cache_dir(output_dir):
-      app_path = FirefoxDownloader.load(version_or_archive, plt.PLATFORM)
+      app_path = plt.PLATFORM.local_path(
+        FirefoxDownloader.load(version_or_archive, plt.PLATFORM)
+      )
     assert app_path.is_relative_to(output_dir)
     assert archive_dir.exists()
     assert app_path.exists()

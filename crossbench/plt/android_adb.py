@@ -1379,6 +1379,12 @@ class AndroidAdbPlatform(EvemuPlatformMixin, RemotePosixPlatform):
   def is_android(self) -> bool:
     return True
 
+  @functools.cached_property
+  @override
+  def is_desktop(self) -> bool:
+    characteristics = self.adb.getprop("ro.build.characteristics")
+    return "desktop" in characteristics.split(",")
+
   @property
   @override
   def os_name(self) -> str:

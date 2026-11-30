@@ -269,6 +269,82 @@ class BasicChromeDownloaderTestCaseAndroid(AbstractChromeDownloaderTestCase):
     )
     self.assertEqual(self.mock_adb.install.call_count, 2)
 
+  def test_desktop_rejects_legacy_milestone(self) -> None:
+    self.mock_adb.getprop.return_value = "desktop"
+    with self.assertRaisesRegex(ValueError, "M152"):
+      ChromeDownloader.load("chrome-beta-150.0.7000.0", self.platform)
+
+
+class BasicChromeDownloaderTestCaseAndroidX64(AbstractChromeDownloaderTestCase):
+  __test__ = True
+  OS_NAME = "android"
+  MACHINE = MachineArch.X64
+
+  def test_is_valid_archive(self) -> None:
+    self._assert_valid_archive(
+      "archive.apks",
+      ChromeDownloader,
+      ChromeDownloaderAndroid,
+      (ChromeDownloaderLinux, ChromeDownloaderMacOS, ChromeDownloaderWin),
+    )
+
+  def test_download_and_install_x64_desktop_bundle(self) -> None:
+    self.mock_adb.getprop.return_value = "desktop"
+    expected_url = (
+      "gs://chrome-signed/android-B0urB0N/158.0.8127.36/desktop-x86_64/"
+      "ChromeDesktopDev.apks"
+    )
+    self.platform.host_platform.check_gcs_file_exists = mock.Mock(
+      side_effect=lambda url: url == expected_url
+    )
+
+    def fake_download_gcs_file(url: str, dst: pth.LocalPath) -> None:
+      self.assertEqual(url, expected_url)
+      self.fs.create_file(dst)
+
+    self.platform.host_platform.download_gcs_file = mock.Mock(
+      side_effect=fake_download_gcs_file
+    )
+    self.platform.app_version = mock.Mock(return_value="158.0.8127.36")
+    self._fake_adb_install_package("com.chrome.dev")
+    app_path = ChromeDownloader.load("chrome-dev-158.0.8127.36", self.platform)
+    self.assertEqual(str(app_path), "com.chrome.dev")
+    self.platform.host_platform.download_gcs_file.assert_called_once()
+
+    # Verify reinstalling from local archive cache keeps non-Stable package name
+    installed: list[str] = self.mock_adb.packages.return_value
+    installed.clear()
+    app_path_cached = ChromeDownloader.load(
+      "chrome-dev-158.0.8127.36", self.platform
+    )
+    self.assertEqual(str(app_path_cached), "com.chrome.dev")
+    self.platform.host_platform.download_gcs_file.assert_called_once()
+
+  def test_download_latest_channel_on_x64_android(self) -> None:
+    expected_url = (
+      "gs://chrome-signed/android-B0urB0N/159.0.8150.0/x86_64/ChromeCanary.apks"
+    )
+    self.platform.host_platform.check_gcs_file_exists = mock.Mock(
+      side_effect=lambda url: url == expected_url
+    )
+
+    def fake_download_gcs_file(url: str, dst: pth.LocalPath) -> None:
+      self.assertEqual(url, expected_url)
+      self.fs.create_file(dst)
+
+    self.platform.host_platform.download_gcs_file = mock.Mock(
+      side_effect=fake_download_gcs_file
+    )
+    self.platform.app_version = mock.Mock(return_value="159.0.8150.0")
+    self._fake_adb_install_package("com.chrome.canary")
+    versions_payload = {"versions": [{"version": "159.0.8150.0"}]}
+    with mock.patch(
+      "crossbench.helper.url_helper.get",
+      return_value=self._mock_json_response(versions_payload),
+    ):
+      app_path = ChromeDownloader.load("chrome-latest-canary", self.platform)
+    self.assertEqual(str(app_path), "com.chrome.canary")
+
 
 if __name__ == "__main__":
   test_helper.run_pytest(__file__)

@@ -55,6 +55,7 @@ class ChromeDownloader(Downloader):
     ("macos", "x64"): "mac",
     ("macos", "arm64"): "mac_arm64",
     ("android", "arm64"): "android",
+    ("android", "x64"): "android",
   }
 
   @classmethod
@@ -130,10 +131,11 @@ class ChromeDownloader(Downloader):
       milestone: int = version.major
       milestone_filter = f"version>={milestone},version<{milestone + 1}"
 
+    filters = ",".join(filter(None, (milestone_filter, channel_filter)))
     url = self.VERSION_URL.format(
       platform=platform,
       channel=channel,
-      filter=f"{milestone_filter},{channel_filter}&",
+      filter=f"{filters}&",
     )
     self.info(f"Listing all versions at {url}")
     version_urls: list[VersionFolderUrl] = []
@@ -419,6 +421,9 @@ class ChromeDownloaderAndroid(ChromeDownloader):
   ARM_32_BUILD: Final[str] = "arm"
   ARM_64_BUILD: Final[str] = "arm_64"
   ARM_64_HIGH_BUILD: Final[str] = "high-arm_64"
+  DESKTOP_ARM_64_HIGH_BUILD: Final[str] = "desktop-high-arm_64"
+  X64_BUILD: Final[str] = "x86_64"
+  DESKTOP_X64_BUILD: Final[str] = "desktop-x86_64"
 
   CHANNEL_PACKAGE_LOOKUP: ClassVar[
     dict[str, tuple[str, BrowserVersionChannel]]
@@ -450,21 +455,43 @@ class ChromeDownloaderAndroid(ChromeDownloader):
     reinstall: bool = False,
   ) -> None:
     assert not browser_type, f"Unexpected browser_type: {browser_type}"
-    assert browser_platform.is_android, (
-      f"{type(self)} can only be used on Android"
+    assert isinstance(browser_platform, AndroidAdbPlatform), (
+      f"{type(self)} can only be used on Android, got {browser_platform}"
     )
-    # TODO: support more CPU types
-    assert browser_platform.is_arm64, f"{type(self)} only supports arm64"
-    # TODO: support low-end arm_64 and high-arm_64 at the same time.
-    platform_name = "high-arm_64"
+    self._android_platform: Final[AndroidAdbPlatform] = browser_platform
+    platform_name = self._resolve_platform_name()
     super().__init__(
       version_identifier, "chrome", platform_name, browser_platform, reinstall
     )
 
   @property
   def adb(self) -> Adb:
-    assert isinstance(self._browser_platform, AndroidAdbPlatform)
-    return self._browser_platform.adb
+    return self._android_platform.adb
+
+  @property
+  def is_desktop_android(self) -> bool:
+    return self._android_platform.is_desktop
+
+  def _resolve_platform_name(self) -> str:
+    if self._android_platform.is_x64 and self.is_desktop_android:
+      return self.DESKTOP_X64_BUILD
+    if self._android_platform.is_x64:
+      return self.X64_BUILD
+    if self._android_platform.is_arm64 and self.is_desktop_android:
+      return self.DESKTOP_ARM_64_HIGH_BUILD
+    if self._android_platform.is_arm64:
+      return self.ARM_64_HIGH_BUILD
+    raise ValueError(
+      f"{type(self).__name__} only supports arm64 and x64 Android devices, "
+      f"got {self._android_platform.machine}"
+    )
+
+  @override
+  def _create_archive_path(self, version: BrowserVersion) -> pth.LocalPath:
+    version_name = str(version).replace(" ", "_")
+    return self._archive_dir / (
+      f"{version_name}_{self._platform_name}{self.ARCHIVE_SUFFIX}"
+    )
 
   @override
   def _pre_check(self, requested_version: BrowserVersion | None = None) -> None:
@@ -475,15 +502,26 @@ class ChromeDownloaderAndroid(ChromeDownloader):
 
   @override
   def _requested_version_validation(self) -> None:
-    assert self._browser_platform.is_android
-    # TODO: support custom android builds
-    if self.requested_version.major < self.MIN_HIGH_ARM_64_MILESTONE:
+    assert self._android_platform.is_android
+    if self.requested_version.is_channel_version:
+      return
+    milestone: int = self.requested_version.major
+    if self.is_desktop_android or self._android_platform.is_x64:
+      if milestone < self.MIN_STANDALONE_CHROME_MILESTONE:
+        raise ValueError(
+          "Android Desktop and x64 Chrome downloads require "
+          f"M{self.MIN_STANDALONE_CHROME_MILESTONE}+, "
+          f"got {self.requested_version}."
+        )
+      return
+    if milestone < self.MIN_HIGH_ARM_64_MILESTONE:
       self._platform_name = self.ARM_64_BUILD
     else:
       self._platform_name = self.ARM_64_HIGH_BUILD
+    self._archive_path = self._create_archive_path(self.requested_version)
 
   @override
-  def _installed_app_version(self, app_path: pth.LocalPath) -> BrowserVersion:
+  def _installed_app_version(self, app_path: pth.AnyPath) -> BrowserVersion:
     raw_version = self._browser_platform.app_version(app_path)
     channel = BrowserVersionChannel.STABLE
     for value in self.CHANNEL_PACKAGE_LOOKUP.values():
@@ -497,24 +535,26 @@ class ChromeDownloaderAndroid(ChromeDownloader):
   def _archive_urls(
     self, folder_url: str, version: BrowserVersion
   ) -> Iterable[ArchiveUrlCandidate]:
-    prefix: str = f"{folder_url}"
     urls: list[ArchiveUrlCandidate] = []
     # TODO: pass in correct sdk_level
     package = self._get_chrome_package(100, version.major)
-    # TODO: respect version channel
     for channel_name, (_, channel) in self.CHANNEL_PACKAGE_LOOKUP.items():
+      if not version.matches_channel(channel):
+        continue
       channel_version = ChromeVersion(version.parts, channel)
-      version_url = ArchiveUrlCandidate(
-        channel_version, f"{prefix}{package}{channel_name}{self.ARCHIVE_SUFFIX}"
+      urls.append(
+        ArchiveUrlCandidate(
+          channel_version,
+          f"{folder_url}{package}{channel_name}{self.ARCHIVE_SUFFIX}",
+        )
       )
-      if version.matches_channel(channel_version.channel):
-        return (version_url,)
-      urls.append(version_url)
     return tuple(urls)
 
   def _get_chrome_package(
     self, sdk_level: int, milestone: int | None = None
   ) -> str:
+    if self.is_desktop_android:
+      return "ChromeDesktop"
     if sdk_level < 19:
       raise RuntimeError(
         f"Clank can only be installed on >= 19, not {sdk_level}"
@@ -534,16 +574,21 @@ class ChromeDownloaderAndroid(ChromeDownloader):
     return self._archive_path
 
   @override
-  def _installed_app_path(self) -> pth.LocalPath:
-    for channel, (package_name, _) in self.CHANNEL_PACKAGE_LOOKUP.items():
-      if channel in self._archive_url:
+  def _installed_app_path(self) -> pth.AnyPath:
+    if self.requested_version.has_channel:
+      for package_name, channel in self.CHANNEL_PACKAGE_LOOKUP.values():
+        if self.requested_version.channel == channel:
+          logging.debug("Using package: %s", package_name)
+          return pth.AnyPath(package_name)
+    for channel_name, (package_name, _) in self.CHANNEL_PACKAGE_LOOKUP.items():
+      if channel_name in self._archive_url:
         logging.debug("Using package: %s", package_name)
-        return pth.LocalPath(package_name)
-    package_name, _ = self.CHANNEL_PACKAGE_LOOKUP["Stable"]
-    return pth.LocalPath(package_name)
+        return pth.AnyPath(package_name)
+    stable_package, _ = self.CHANNEL_PACKAGE_LOOKUP["Stable"]
+    return pth.AnyPath(stable_package)
 
   @override
-  def _find_matching_installed_version(self) -> pth.LocalPath | None:
+  def _find_matching_installed_version(self) -> pth.AnyPath | None:
     # TODO: we should use aapt and read the package name directly from
     # the apk: `aapt dump badging <path-to-apk> | grep package:\ name`
     # Iterate over all chrome versions and find any matching release
@@ -555,7 +600,7 @@ class ChromeDownloaderAndroid(ChromeDownloader):
       if package_name not in installed_packages:
         continue
       try:
-        package = pth.LocalPath(package_name)
+        package = pth.AnyPath(package_name)
         self._validate_installed(package)
         return package
       except IncompatibleVersionError as e:

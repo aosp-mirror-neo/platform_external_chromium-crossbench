@@ -45,8 +45,8 @@ def _load_and_check_version(
 ) -> pathlib.Path:
   check_gcs_access()
   with tmp_platform_cache_dir(output_dir):
-    app_path: pathlib.Path = ChromeDownloader.load(
-      version_or_archive, plt.PLATFORM
+    app_path: pathlib.Path = plt.PLATFORM.local_path(
+      ChromeDownloader.load(version_or_archive, plt.PLATFORM)
     )
     assert app_path.is_relative_to(output_dir)
     assert archive_dir.exists()

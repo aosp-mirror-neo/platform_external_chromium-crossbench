@@ -74,7 +74,7 @@ class Downloader(abc.ABC):
     archive_path_or_version_identifier: str | pth.LocalPath,
     browser_platform: Platform,
     reinstall: bool = False,
-  ) -> pth.LocalPath:
+  ) -> pth.AnyPath:
     logging.debug(
       "Downloading chrome %s binary for %s",
       archive_path_or_version_identifier,
@@ -117,7 +117,7 @@ class Downloader(abc.ABC):
     self._requested_version: BrowserVersion = UnknownBrowserVersion()
     with ui.spinner(title="BROWSER: ") as spinner:
       self._spinner: Final = spinner
-      self._app_path: Final[pth.LocalPath] = self.find(
+      self._app_path: Final[pth.AnyPath] = self.find(
         archive_path_or_version_identifier
       )
     self._validate()
@@ -127,7 +127,7 @@ class Downloader(abc.ABC):
 
   def find(
     self, archive_path_or_version_identifier: str | pth.LocalPath
-  ) -> pth.LocalPath:
+  ) -> pth.AnyPath:
     version_value = os.fspath(archive_path_or_version_identifier)
     if self.is_valid_version(version_value):
       self._requested_version = self._parse_version(version_value)
@@ -146,14 +146,14 @@ class Downloader(abc.ABC):
     return self._load_from_archive()
 
   def _validate(self) -> None:
-    assert self._app_path != pth.LocalPath(), "Did not set app_path"
+    assert self._app_path != pth.AnyPath(), "Did not set app_path"
     assert self._is_app_installed(self._app_path), (
       f"Could not extract {self._browser_type}  binary: {self._app_path}"
     )
     self.info(f"Extracted app: {self._app_path}")
 
   @property
-  def app_path(self) -> pth.LocalPath:
+  def app_path(self) -> pth.AnyPath:
     assert self._is_app_installed(self._app_path), "Could not download browser"
     return self._app_path
 
@@ -168,11 +168,11 @@ class Downloader(abc.ABC):
   def _pre_check(self, requested_version: BrowserVersion | None = None) -> None:
     del requested_version
 
-  def _is_app_installed(self, app_path: pth.LocalPath) -> bool:
+  def _is_app_installed(self, app_path: pth.AnyPath) -> bool:
     return self._browser_platform.search_app(app_path) is not None
 
-  def _find_matching_installed_version(self) -> pth.LocalPath | None:
-    app_path: pth.LocalPath = self._installed_app_path()
+  def _find_matching_installed_version(self) -> pth.AnyPath | None:
+    app_path: pth.AnyPath = self._installed_app_path()
     if app_path.parts and self._is_app_installed(app_path):
       return app_path
     return None
@@ -181,7 +181,7 @@ class Downloader(abc.ABC):
     version_name = str(version).replace(" ", "_")
     return self._archive_dir / (f"{version_name}{self.ARCHIVE_SUFFIX}")
 
-  def _load_from_version(self) -> pth.LocalPath:
+  def _load_from_version(self) -> pth.AnyPath:
     self._archive_path = self._create_archive_path(self.requested_version)
     if not self._reinstall and (
       app_path := self._find_matching_installed_version()
@@ -219,7 +219,7 @@ class Downloader(abc.ABC):
   def _requested_version_validation(self) -> None:
     pass
 
-  def _load_from_archive(self) -> pth.LocalPath:
+  def _load_from_archive(self) -> pth.AnyPath:
     assert not self.requested_version.is_complete
     assert self._archive_path.exists(), (
       f"Archive does not exist: {self._archive_path}"
@@ -248,7 +248,7 @@ class Downloader(abc.ABC):
     assert self.requested_version.is_unknown
     temp_extracted_path = self._extracted_path()
     self._install_archive(self._archive_path)
-    tmp_app_path: pth.LocalPath = self._installed_app_path()
+    tmp_app_path: pth.AnyPath = self._installed_app_path()
     logging.debug("Parsing browser version: %s", tmp_app_path)
     assert self._is_app_installed(tmp_app_path), (
       f"Extraction failed, app does not exist: {tmp_app_path}"
@@ -266,14 +266,14 @@ class Downloader(abc.ABC):
     return self._out_dir / str(self.requested_version).replace(" ", "_")
 
   @abc.abstractmethod
-  def _installed_app_path(self) -> pth.LocalPath:
+  def _installed_app_path(self) -> pth.AnyPath:
     pass
 
-  def _installed_app_version(self, app_path: pth.LocalPath) -> BrowserVersion:
+  def _installed_app_version(self, app_path: pth.AnyPath) -> BrowserVersion:
     raw_version = self._browser_platform.app_version(app_path)
     return self._parse_version(raw_version)
 
-  def _validate_installed(self, app_path: pth.LocalPath) -> BrowserVersion:
+  def _validate_installed(self, app_path: pth.AnyPath) -> BrowserVersion:
     cached_version: BrowserVersion = self._installed_app_version(app_path)
     msg: str = ""
     requested_version: BrowserVersion = self.requested_version

@@ -785,6 +785,9 @@ class BaseNativePlatformTestCase(unittest.TestCase):
   def test_get_active_tasks(self) -> None:
     self.assertEqual(self.platform.get_active_tasks(), [])
 
+  def test_is_desktop(self) -> None:
+    self.assertTrue(self.platform.is_desktop)
+
 
 class PosixNativePlatformTestCase(BaseNativePlatformTestCase):
   platform: PosixPlatform

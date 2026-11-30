@@ -108,6 +108,12 @@ class BaseMockPlatformTestCase(CrossbenchFakeFsTestCase, metaclass=abc.ABCMeta):
   def test_is_pyodide(self):
     self.assertFalse(self.platform.is_pyodide)
 
+  def test_is_desktop(self) -> None:
+    self.assertEqual(
+      self.platform.is_desktop,
+      not (self.platform.is_android or self.platform.is_ios),
+    )
+
   def test_get_active_tasks(self) -> None:
     self.assertEqual(self.platform.get_active_tasks(), [])
 

@@ -2,6 +2,8 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+from typing import override
+
 import pytest
 
 from crossbench import plt
@@ -41,6 +43,10 @@ class AndroidAdbPlatformTestCase(PosixNativePlatformTestCase):
 
   def test_is_battery_powered(self):
     self.assertIs(self.platform.is_battery_powered, False)
+
+  @override
+  def test_is_desktop(self) -> None:
+    self.assertIsInstance(self.platform.is_desktop, bool)
 
   def test_home(self):
     if self.adb.has_root():

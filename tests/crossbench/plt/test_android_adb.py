@@ -384,6 +384,13 @@ class BaseAndroidAdbMockPlatformTestCase(BasePosixMockPlatformTestCase):
     self.expect_sh("settings get global device_provisioned", result="1\n")
     self.platform.setup()
 
+  @override
+  def test_is_desktop(self) -> None:
+    self.expect_sh(
+      "getprop ro.build.characteristics", result="desktop,nosdcard"
+    )
+    self.assertTrue(self.platform.is_desktop)
+
 
 class AndroidAdbOnWinMockPlatformTestCase(BaseAndroidAdbMockPlatformTestCase):
   __test__ = True
@@ -1789,6 +1796,10 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     self.platform.teardown()
     # Second teardown is a no-op.
     self.platform.teardown()
+
+  def test_is_not_desktop(self) -> None:
+    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
+    self.assertFalse(self.platform.is_desktop)
 
   def test_users(self):
     self.expect_sh(
