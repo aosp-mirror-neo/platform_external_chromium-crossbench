@@ -2,6 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 import argparse
+import contextlib
 import datetime as dt
 import pathlib
 import re
@@ -23,6 +24,7 @@ from crossbench.browsers.chromium.driver_finder import (
 from crossbench.browsers.chromium.webdriver import (
   ChromeApkHelperPackageInfo,
   ChromiumWebDriver,
+  ChromiumWebDriverAndroid,
   LocalChromiumWebDriverAndroid,
 )
 from crossbench.browsers.chromium_based import helper
@@ -35,6 +37,8 @@ from tests.crossbench import mock_browser
 from tests.crossbench.base import BaseCrossbenchTestCase
 
 if TYPE_CHECKING:
+  from collections.abc import Iterator
+
   from selenium.webdriver.chromium.options import ChromiumOptions
 from tests.crossbench.mock_helper import (
   AndroidAdbMockPlatform,
@@ -847,6 +851,7 @@ class ChromiumPathAndroidTest(BaseCrossbenchTestCase):
     mock_adb.build_version = 30
     mock_adb.build_description = "mock-build-description"
     mock_adb.packages.return_value = ["org.chromium.chrome"]
+    self._mock_adb: mock.MagicMock = mock_adb
 
     host_platform = LinuxMockPlatform()
     platform = AndroidAdbMockPlatform(host_platform=host_platform, adb=mock_adb)
@@ -911,6 +916,107 @@ class ChromiumPathAndroidTest(BaseCrossbenchTestCase):
       browser._setup_window()
       mock_uiautomator.assert_not_called()
     browser._private_driver.maximize_window.assert_called_once_with()
+
+  @contextlib.contextmanager
+  def _patch_android_driver_start(
+    self, browser: MockLocalChromiumWebDriverAndroid
+  ) -> Iterator[None]:
+    with (
+      mock.patch.object(self.platform, "rm"),
+      mock.patch.object(browser, "adb_force_stop"),
+      mock.patch.object(browser, "adb_force_clear"),
+      mock.patch.object(browser, "_read_device_flags", return_value=None),
+      mock.patch.object(
+        browser, "_start_chromedriver", return_value=mock.MagicMock()
+      ),
+      mock.patch.object(browser, "_dismiss_any_os_permission_prompts"),
+    ):
+      yield
+
+  def test_android_browser_role_backup_and_restore(self) -> None:
+    browser = self._create_android_browser("140.0.7000.0")
+    self._mock_adb.get_role_holders.return_value = ["com.android.chrome"]
+    mock_session = mock.MagicMock()
+    mock_session.browser = browser
+    driver_path = pth.AnyPath("/path/to/chromedriver")
+
+    with self._patch_android_driver_start(browser):
+      browser._start_driver(mock_session, driver_path)
+      browser._is_running = True
+      self._mock_adb.add_role_holder.assert_called_once_with(
+        "android.app.role.BROWSER", "org.chromium.chrome"
+      )
+
+      browser.quit()
+      self._mock_adb.add_role_holder.assert_called_once_with(
+        "android.app.role.BROWSER", "org.chromium.chrome"
+      )
+
+      browser.teardown()
+      self.assertEqual(
+        self._mock_adb.add_role_holder.call_args_list,
+        [
+          mock.call("android.app.role.BROWSER", "org.chromium.chrome"),
+          mock.call("android.app.role.BROWSER", "com.android.chrome"),
+        ],
+      )
+
+  def test_android_browser_role_when_unassigned(self) -> None:
+    browser = self._create_android_browser("140.0.7000.0")
+    self._mock_adb.get_role_holders.return_value = []
+    mock_session = mock.MagicMock()
+    mock_session.browser = browser
+    driver_path = pth.AnyPath("/path/to/chromedriver")
+
+    with self._patch_android_driver_start(browser):
+      browser._start_driver(mock_session, driver_path)
+      browser._is_running = True
+      self._mock_adb.add_role_holder.assert_called_once_with(
+        "android.app.role.BROWSER", "org.chromium.chrome"
+      )
+      self._mock_adb.remove_role_holder.assert_not_called()
+
+      browser.quit()
+      browser.teardown()
+      self._mock_adb.remove_role_holder.assert_called_once_with(
+        "android.app.role.BROWSER", "org.chromium.chrome"
+      )
+
+  def test_android_session_stack_restores_role_before_apk_uninstall(
+    self,
+  ) -> None:
+    browser = self._create_android_browser("140.0.7000.0")
+    self._mock_adb.get_role_holders.return_value = ["com.android.chrome"]
+    events: list[str] = []
+    self._mock_adb.add_role_holder.side_effect = lambda _, pkg: events.append(
+      f"role:{pkg}"
+    )
+    self._mock_adb.uninstall.side_effect = lambda pkg, **_: events.append(
+      f"uninstall:{pkg}"
+    )
+    mock_session = mock.MagicMock()
+    mock_session.browser = browser
+
+    with (
+      mock.patch(
+        "crossbench.browsers.chromium.webdriver.install_apk", return_value=True
+      ),
+      self._patch_android_driver_start(browser),
+    ):
+      ChromiumWebDriverAndroid._setup_android_apk(browser)
+      browser._start_driver(mock_session, pth.AnyPath("/path/to/chromedriver"))
+      browser._is_running = True
+      browser.quit()
+      browser.teardown()
+
+    self.assertEqual(
+      events,
+      [
+        "role:org.chromium.chrome",
+        "role:com.android.chrome",
+        "uninstall:org.chromium.chrome",
+      ],
+    )
 
   def test_setup_window_explicit_bounds_unsupported_version(self):
     browser = self._create_android_browser(

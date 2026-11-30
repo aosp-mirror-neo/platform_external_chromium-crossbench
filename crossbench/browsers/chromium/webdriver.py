@@ -3,12 +3,13 @@
 # found in the LICENSE file.
 
 import atexit
+import contextlib
 import dataclasses
 import logging
 import re
 import subprocess
 import time
-from typing import TYPE_CHECKING, Final, Self, Sequence, override
+from typing import TYPE_CHECKING, Final, Self, override
 
 from immutabledict import immutabledict
 from selenium.webdriver.chromium import webdriver as chromium_webdriver
@@ -34,6 +35,7 @@ from crossbench.plt.linux_ssh import LinuxSshPlatform
 
 if TYPE_CHECKING:
   import datetime as dt
+  from collections.abc import Iterator, Sequence
 
   from selenium import webdriver
   from selenium.webdriver.chromium.options import ChromiumOptions
@@ -110,6 +112,7 @@ def install_apk(
 
 
 class ChromiumWebDriverAndroid(ChromiumBasedWebDriver):
+  BROWSER_ROLE: Final[str] = "android.app.role.BROWSER"
   MIN_SET_WINDOW_RECT_VERSION: Final[ChromiumVersion] = ChromiumVersion(
     (153, 0, 7994, 0)
   )
@@ -130,10 +133,10 @@ class ChromiumWebDriverAndroid(ChromiumBasedWebDriver):
     settings: Settings | None = None,
   ) -> None:
     assert settings, "Android browser needs custom settings and platform"
-    self._installed_android_package: str | None = None
     self._chrome_command_line_path: pth.AnyPath = FLAGS_CHROME
     self._previous_command_line_contents: str | None = None
     self._needs_restore_chrome_flags: bool = False
+    self._session_stack: contextlib.ExitStack = contextlib.ExitStack()
     self._has_started_in_session: bool = False
     super().__init__(label, path, settings)
     self._android_package: Final[str] = self._lookup_android_package(self.path)
@@ -153,26 +156,23 @@ class ChromiumWebDriverAndroid(ChromiumBasedWebDriver):
     self._setup_binary_permissions()
 
   def _setup_android_apk(self) -> None:
-    if install_apk(
+    self._session_stack.enter_context(self._temporary_android_apk())
+
+  @contextlib.contextmanager
+  def _temporary_android_apk(self) -> Iterator[None]:
+    if not install_apk(
       self.platform, self.settings.apk_config, self.android_package
     ):
-      self._installed_android_package = self.android_package
-
-  def _uninstall_android_apk(self) -> None:
-    # Uninstall only if this run installed the APK.
-    if not self._installed_android_package:
+      yield
       return
     try:
-      logging.info(
-        "Uninstalling APK package %s", self._installed_android_package
-      )
-      self.platform.adb.uninstall(
-        self._installed_android_package, missing_ok=True
-      )
-    except SubprocessError as e:
-      logging.warning("Error uninstalling APK: %s", e)
+      yield
     finally:
-      self._installed_android_package = None
+      try:
+        logging.info("Uninstalling APK package %s", self.android_package)
+        self.platform.adb.uninstall(self.android_package, missing_ok=True)
+      except SubprocessError as e:
+        logging.warning("Error uninstalling APK: %s", e)
 
   @property
   @override
@@ -211,6 +211,7 @@ class ChromiumWebDriverAndroid(ChromiumBasedWebDriver):
       if session.browser.wipe_system_user_data or self.clear_cache_dir:
         self.adb_force_clear()
         self._setup_binary_permissions()
+      self._setup_browser_role()
       self._has_started_in_session = True
     self._backup_chrome_flags()
     self._wait_for_app_zygote_stop()
@@ -307,7 +308,7 @@ class ChromiumWebDriverAndroid(ChromiumBasedWebDriver):
       try:
         self._restore_chrome_flags()
       finally:
-        self._uninstall_android_apk()
+        self._session_stack.close()
     finally:
       super().teardown()
 
@@ -380,6 +381,21 @@ class ChromiumWebDriverAndroid(ChromiumBasedWebDriver):
       self.platform.adb.grant_permissions(self.android_package)
     except SubprocessError as e:
       logging.warning("Error setting app permissions: %s", e)
+
+  def _setup_browser_role(self) -> None:
+    # Ensure the target Chrome package holds ROLE_BROWSER during the session
+    # (for default browser behavior and freeform window resizing via
+    # WebDriver/CDP in ChromeAndroidTaskImpl).
+    try:
+      self._session_stack.enter_context(
+        self.platform.temporary_role_holder(
+          self.BROWSER_ROLE, self.android_package
+        )
+      )
+    except SubprocessError as e:
+      logging.warning(
+        "Error setting browser role for %s: %s", self.android_package, e
+      )
 
   def _supports_set_window_rect(self) -> bool:
     # Chromedriver still hardcodes the 'setWindowRect' capability to false for

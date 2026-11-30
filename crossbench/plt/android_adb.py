@@ -912,6 +912,28 @@ class Adb:
         accounts[acct_match.group(1).strip()] = None
     return list(accounts)
 
+  def _role_cmd(self, subcommand: str, *args: str) -> str:
+    cmd: list[str] = ["role", subcommand]
+    if user := self.current_user():
+      cmd.extend(["--user", user])
+    return self.cmd(*cmd, *args)
+
+  def get_role_holders(self, role_name: str) -> list[str]:
+    if not role_name:
+      raise ValueError("Got empty role name")
+    output = self._role_cmd("get-role-holders", role_name).strip()
+    return [holder.strip() for holder in output.split(";") if holder.strip()]
+
+  def add_role_holder(self, role_name: str, package_name: str) -> None:
+    if not role_name or not package_name:
+      raise ValueError("Got empty role or package name")
+    self._role_cmd("add-role-holder", role_name, package_name)
+
+  def remove_role_holder(self, role_name: str, package_name: str) -> None:
+    if not role_name or not package_name:
+      raise ValueError("Got empty role or package name")
+    self._role_cmd("remove-role-holder", role_name, package_name)
+
   FOCUSED_WINDOW_RE: Final[re.Pattern] = re.compile(
     r"mCurrentFocus=(Window\{.*\})"
   )
@@ -2311,6 +2333,37 @@ class AndroidAdbPlatform(EvemuPlatformMixin, RemotePosixPlatform):
       yield
     finally:
       self.adb.shell("cmd", "audio", "adj-unmute", _AUDIO_STREAM_MUSIC)
+
+  @contextlib.contextmanager
+  def temporary_role_holder(
+    self, role_name: str, package_name: str
+  ) -> Iterator[None]:
+    """Temporarily grant an exclusive role (e.g. ROLE_BROWSER) to a package.
+
+    Restores the previous role holder on exit, or removes `package_name` if
+    the role was previously unassigned.
+    """
+    holders = tuple(self.adb.get_role_holders(role_name))
+    if package_name in holders:
+      yield
+      return
+    previous_holder: str | None = holders[0] if holders else None
+    self.adb.add_role_holder(role_name, package_name)
+    try:
+      yield
+    finally:
+      try:
+        if previous_holder:
+          self.adb.add_role_holder(role_name, previous_holder)
+        else:
+          self.adb.remove_role_holder(role_name, package_name)
+      except SubprocessError as e:
+        logging.warning(
+          "Error restoring %s role (previous=%s): %s",
+          role_name,
+          previous_holder,
+          e,
+        )
 
   @override
   @contextlib.contextmanager

@@ -1801,6 +1801,90 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
     self.assertFalse(self.platform.is_desktop)
 
+  def test_get_role_holders(self) -> None:
+    self.expect_sh("am get-current-user", result="10")
+    self.expect_sh(
+      "cmd role get-role-holders --user 10 android.app.role.BROWSER",
+      result="com.android.chrome\n",
+    )
+    self.assertSequenceEqual(
+      self.platform.adb.get_role_holders("android.app.role.BROWSER"),
+      ["com.android.chrome"],
+    )
+
+  def test_add_role_holder(self) -> None:
+    self.expect_sh("am get-current-user", result="10")
+    self.expect_sh(
+      "cmd role add-role-holder --user 10 android.app.role.BROWSER "
+      "com.chrome.dev"
+    )
+    self.platform.adb.add_role_holder(
+      "android.app.role.BROWSER", "com.chrome.dev"
+    )
+
+  def test_remove_role_holder(self) -> None:
+    self.expect_sh("am get-current-user", result="10")
+    self.expect_sh(
+      "cmd role remove-role-holder --user 10 android.app.role.BROWSER "
+      "com.chrome.dev"
+    )
+    self.platform.adb.remove_role_holder(
+      "android.app.role.BROWSER", "com.chrome.dev"
+    )
+
+  def test_temporary_role_holder(self) -> None:
+    self.expect_sh("am get-current-user", result="10")
+    self.expect_sh(
+      "cmd role get-role-holders --user 10 android.app.role.BROWSER",
+      result="com.android.chrome\n",
+    )
+    self.expect_sh("am get-current-user", result="10")
+    self.expect_sh(
+      "cmd role add-role-holder --user 10 android.app.role.BROWSER "
+      "com.chrome.dev"
+    )
+    self.expect_sh("am get-current-user", result="10")
+    self.expect_sh(
+      "cmd role add-role-holder --user 10 android.app.role.BROWSER "
+      "com.android.chrome"
+    )
+    with self.platform.temporary_role_holder(
+      "android.app.role.BROWSER", "com.chrome.dev"
+    ):
+      pass
+
+  def test_temporary_role_holder_no_existing_holder(self) -> None:
+    self.expect_sh("am get-current-user", result="10")
+    self.expect_sh(
+      "cmd role get-role-holders --user 10 android.app.role.BROWSER",
+      result="\n",
+    )
+    self.expect_sh("am get-current-user", result="10")
+    self.expect_sh(
+      "cmd role add-role-holder --user 10 android.app.role.BROWSER "
+      "com.android.chrome"
+    )
+    self.expect_sh("am get-current-user", result="10")
+    self.expect_sh(
+      "cmd role remove-role-holder --user 10 android.app.role.BROWSER "
+      "com.android.chrome"
+    )
+    with self.platform.temporary_role_holder(
+      "android.app.role.BROWSER", "com.android.chrome"
+    ):
+      pass
+
+  def test_temporary_role_holder_already_held(self) -> None:
+    self.expect_sh("am get-current-user", result="10")
+    self.expect_sh(
+      "cmd role get-role-holders --user 10 android.app.role.BROWSER",
+      result="com.android.chrome\n",
+    )
+    with self.platform.temporary_role_holder(
+      "android.app.role.BROWSER", "com.android.chrome"
+    ):
+      pass
+
   def test_users(self):
     self.expect_sh(
       "pm list users",
