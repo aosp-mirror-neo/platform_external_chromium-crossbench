@@ -761,11 +761,11 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
         "Web Power benchmarks require an explicit, known '--site' "
         f"or '--story' to use a mapped WPR recording. Got: {site}"
       )
-    cross_platform_mode: bool = False
+    wpr_ethernet_mode: bool = False
     host: str | None = None
 
     if any(b.driver.driver_type.is_ios for b in args.browser):
-      cross_platform_mode = True
+      wpr_ethernet_mode = True
       host = HOST_IP
 
     args.network_config = NetworkConfig(
@@ -773,6 +773,6 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
       url=site_config.archive,
       expected_md5_hash=site_config.archive_md5_hash,
       no_archive_certificates=True,
-      cross_platform_mode=cross_platform_mode,
+      wpr_ethernet_mode=wpr_ethernet_mode,
       host=host,
     )

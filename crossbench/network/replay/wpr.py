@@ -42,7 +42,7 @@ class WprReplayNetwork(ReplayNetwork):
     inject_deterministic_script: bool,
     no_archive_certificates: bool,
     response_transformations_file: pth.LocalPath | None,
-    cross_platform_mode: bool,
+    wpr_ethernet_mode: bool,
     host: str | None,
     http_port: int | None = None,
     https_port: int | None = None,
@@ -59,7 +59,7 @@ class WprReplayNetwork(ReplayNetwork):
     self._response_transformations_file: pth.LocalPath | None = (
       response_transformations_file
     )
-    self._cross_platform_mode: Final[bool] = cross_platform_mode
+    self._wpr_ethernet_mode: Final[bool] = wpr_ethernet_mode
     self._wpr_go_bin: Final[pth.LocalPath] = WprGoFinder(
       self.host_platform
     ).wpr(self._wpr_platform)
@@ -75,18 +75,16 @@ class WprReplayNetwork(ReplayNetwork):
   def validate(self, browser: Browser) -> None:
     super().validate(browser)
     if (
-      not browser.attributes().is_chromium_based
-      and not self._cross_platform_mode
+      not browser.attributes().is_chromium_based and not self._wpr_ethernet_mode
     ):
       raise ValueError(
         f"Non chromium-based browser {browser.unique_name} only supports "
-        "wpr replay in cross-platform mode. See ./cb.py "
-        "setup_wpr_ethernet"
+        "wpr replay in wpr_ethernet_mode. See ./cb.py setup_wpr_ethernet"
       )
 
   @override
   def extra_flags(self, browser_attributes: BrowserAttributes) -> Flags:
-    if self._cross_platform_mode:
+    if self._wpr_ethernet_mode:
       return Flags()
 
     assert self.is_running, "Extra network flags are not valid"
@@ -191,7 +189,7 @@ class LocalWprReplayNetwork(WprReplayNetwork):
     need_forward_ports = (
       self._traffic_shaper.is_live
       and browser_platform.is_remote
-      and not self._cross_platform_mode
+      and not self._wpr_ethernet_mode
     )
     if not need_forward_ports:
       yield
@@ -216,7 +214,7 @@ class LocalWprReplayNetwork(WprReplayNetwork):
     if not self._inject_deterministic_script:
       inject_scripts = []
     run_as_root: bool = False
-    if self._cross_platform_mode:
+    if self._wpr_ethernet_mode:
       http_port = 80
       https_port = 443
       run_as_root = True
@@ -260,7 +258,7 @@ class RemoteWprReplayNetwork(WprReplayNetwork):
       inject_deterministic_script=inject_deterministic_script,
       no_archive_certificates=no_archive_certificates,
       response_transformations_file=response_transformations_file,
-      cross_platform_mode=False,
+      wpr_ethernet_mode=False,
       host=host,
       http_port=http_port,
       https_port=https_port,
@@ -300,7 +298,7 @@ class RemoteWprReplayNetwork(WprReplayNetwork):
 
   @override
   def _create_server(self, log_dir: pth.LocalPath) -> WprReplayServer:
-    assert not self._cross_platform_mode
+    assert not self._wpr_ethernet_mode
 
     wpr_go_bin = self._push_file(self._wpr_go_bin)
     self.browser_platform.chmod(wpr_go_bin, 0o755)

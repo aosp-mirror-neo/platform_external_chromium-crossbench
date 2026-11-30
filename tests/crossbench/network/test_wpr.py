@@ -49,7 +49,7 @@ class WprReplayNetworkTestCase(BaseCrossbenchTestCase):
       "inject_deterministic_script": False,
       "no_archive_certificates": False,
       "response_transformations_file": None,
-      "cross_platform_mode": False,
+      "wpr_ethernet_mode": False,
       "host": None,
       "expected_md5_hash": b"",
     }
@@ -131,13 +131,13 @@ class WprReplayNetworkTestCase(BaseCrossbenchTestCase):
     with self.assertRaises(ValueError) as cm:
       network.validate(browser)
     self.assertIn(
-      "only supports wpr replay in cross-platform mode", str(cm.exception)
+      "only supports wpr replay in wpr_ethernet_mode", str(cm.exception)
     )
 
   @mock.patch("crossbench.network.replay.wpr.WprGoFinder.wpr")
-  def test_validate_cross_platform_mode(self, mock_wpr_finder):
+  def test_validate_wpr_ethernet_mode(self, mock_wpr_finder):
     mock_wpr_finder.return_value = self.wpr_go_bin
-    network = self._create_network(cross_platform_mode=True)
+    network = self._create_network(wpr_ethernet_mode=True)
 
     browser = mock.Mock()
     browser.attributes().is_chromium_based = True

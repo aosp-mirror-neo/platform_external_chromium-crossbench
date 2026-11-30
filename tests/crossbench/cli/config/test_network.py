@@ -219,12 +219,12 @@ class NetworkConfigTestCase(BaseConfigTestCase):
       )
 
     with self.assertRaisesRegex(
-      argparse.ArgumentTypeError, "cross_platform_mode.*run_on_device"
+      argparse.ArgumentTypeError, "wpr_ethernet_mode.*run_on_device"
     ):
       NetworkConfig(
         type=NetworkType.WPR,
         path=path,
-        cross_platform_mode=True,
+        wpr_ethernet_mode=True,
         run_on_device=True,
       )
 
@@ -266,30 +266,30 @@ class NetworkConfigTestCase(BaseConfigTestCase):
     self.assertIn("webpagereplay archive", message)
     self.assertIn("empty", message)
 
-  def test_parse_invalid_port_for_cross_platform_mode(self):
+  def test_parse_invalid_port_for_wpr_ethernet_mode(self):
     path = pth.LocalPath("/foo/bar/wprgo.archive")
     self.fs.create_file(path, st_size=1024)
     with self.assertRaisesRegex(
       argparse.ArgumentTypeError,
-      "http_port and https_port cannot be set in cross_platform_mode",
+      "http_port and https_port cannot be set in wpr_ethernet_mode",
     ):
       _ = NetworkConfig.parse(
         {
           "type": "wpr",
           "path": str(path),
-          "cross_platform_mode": True,
+          "wpr_ethernet_mode": True,
           "http_port": 1234,
         }
       )
     with self.assertRaisesRegex(
       argparse.ArgumentTypeError,
-      "http_port and https_port cannot be set in cross_platform_mode",
+      "http_port and https_port cannot be set in wpr_ethernet_mode",
     ):
       _ = NetworkConfig.parse(
         {
           "type": "wpr",
           "path": str(path),
-          "cross_platform_mode": True,
+          "wpr_ethernet_mode": True,
           "https_port": 5678,
         }
       )
@@ -466,7 +466,7 @@ class NetworkConfigTestCase(BaseConfigTestCase):
       NetworkConfig.parse({"type": "live", "host": "localhost"})
     self.assertIn("can only be used for the WPR", str(cm.exception))
     with self.assertRaises(argparse.ArgumentTypeError) as cm:
-      NetworkConfig.parse({"type": "live", "cross_platform_mode": True})
+      NetworkConfig.parse({"type": "live", "wpr_ethernet_mode": True})
     self.assertIn("can only be used for the WPR", str(cm.exception))
 
   def test_parse_dict_local(self):

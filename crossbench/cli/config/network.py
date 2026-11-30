@@ -68,7 +68,7 @@ class NetworkConfig(ConfigObject):
   skip_deterministic_script_injection: bool = False
   no_archive_certificates: bool = False
   response_transformations_file: pth.LocalPath | None = None
-  cross_platform_mode: bool = False
+  wpr_ethernet_mode: bool = False
   host: str | None = None
   http_port: int | None = None
   https_port: int | None = None
@@ -155,7 +155,7 @@ class NetworkConfig(ConfigObject):
       ),
     )
     parser.add_argument(
-      "cross_platform_mode",
+      "wpr_ethernet_mode",
       type=ObjectParser.bool,
       default=False,
       help=(
@@ -317,7 +317,7 @@ class NetworkConfig(ConfigObject):
       "host",
       "no_archive_certificates",
       "response_transformations_file",
-      "cross_platform_mode",
+      "wpr_ethernet_mode",
       "http_port",
       "https_port",
       "expected_md5_hash",
@@ -328,14 +328,14 @@ class NetworkConfig(ConfigObject):
           f"{option} can only be used for the WPR replay network"
         )
 
-    if self.cross_platform_mode and self.run_on_device:
+    if self.wpr_ethernet_mode and self.run_on_device:
       raise argparse.ArgumentTypeError(
-        "cross_platform_mode is incompatible with run_on_device"
+        "wpr_ethernet_mode is incompatible with run_on_device"
       )
 
-    if self.cross_platform_mode and (self.http_port or self.https_port):
+    if self.wpr_ethernet_mode and (self.http_port or self.https_port):
       raise argparse.ArgumentTypeError(
-        "http_port and https_port cannot be set in cross_platform_mode"
+        "http_port and https_port cannot be set in wpr_ethernet_mode"
       )
 
   def create_network(self, browser_platform: Platform) -> Network:
@@ -377,7 +377,7 @@ class NetworkConfig(ConfigObject):
           no_archive_certificates=self.no_archive_certificates,
           response_transformations_file=self.response_transformations_file,
           inject_deterministic_script=not self.skip_deterministic_script_injection,
-          cross_platform_mode=self.cross_platform_mode,
+          wpr_ethernet_mode=self.wpr_ethernet_mode,
           host=self.host,
           http_port=self.http_port,
           https_port=self.https_port,

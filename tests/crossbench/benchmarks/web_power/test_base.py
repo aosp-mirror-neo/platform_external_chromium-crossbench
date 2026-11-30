@@ -410,14 +410,14 @@ class WebPowerBenchmarkBaseTestCase(BaseWebPowerBenchmarkTestCase):
     args = self.parse_args("--site", "cnn")
     args.browser = [BrowserConfig("chrome")]
     MockWebPowerBenchmark.kwargs_from_cli(args)
-    self.assertFalse(args.network_config.cross_platform_mode)
+    self.assertFalse(args.network_config.wpr_ethernet_mode)
     self.assertIsNone(args.network_config.host)
 
-  def test_kwargs_from_cli_ios_site_enables_cross_platform_wpr(self) -> None:
+  def test_kwargs_from_cli_ios_site_enables_wpr_ethernet_mode(self) -> None:
     args = self.parse_args("--site", "cnn")
     args.browser = [self.create_ios_browser_config()]
     MockWebPowerBenchmark.kwargs_from_cli(args)
-    self.assertTrue(args.network_config.cross_platform_mode)
+    self.assertTrue(args.network_config.wpr_ethernet_mode)
     self.assertEqual(args.network_config.host, HOST_IP)
 
   def test_kwargs_from_cli_url_live_default(self) -> None:
@@ -1109,7 +1109,7 @@ class FakeWprReplayNetwork(WprReplayNetwork):
       inject_deterministic_script=False,
       no_archive_certificates=True,
       response_transformations_file=None,
-      cross_platform_mode=False,
+      wpr_ethernet_mode=False,
       host=None,
     )
     self._server = None
