@@ -4,7 +4,7 @@
 
 import dataclasses
 import datetime as dt
-from typing import Final, Mapping, Self, Sequence, override
+from typing import ClassVar, Final, Mapping, Self, Sequence, override
 
 from immutabledict import immutabledict
 from ordered_set import OrderedSet
@@ -19,12 +19,34 @@ DEFAULT_SUBSTORY_DURATION: Final[dt.timedelta] = dt.timedelta(seconds=100)
 class BlinkAIModelConfig(ConfigObject):
   """Configuration for an on-device model variant used by a Blink AI API.
 
-  Defines the model selector name (such as 'default' or 'v4') and any
-  Chromium feature flags required to activate that model variant.
+  Defines the model selector name (such as 'default' or 'v4'), any Chromium
+  feature flags required to activate that model variant, and any extra
+  workload URL query parameters to use with it (such as a smaller workload for
+  a slow backend).
   """
+
+  # Query parameters that BlinkAIStory sets itself.
+  RESERVED_URL_PARAMS: ClassVar[frozenset[str]] = frozenset(("api", "stories"))
 
   name: str
   features: tuple[str, ...] = ()
+  url_params: immutabledict[str, str] = dataclasses.field(
+    default_factory=immutabledict
+  )
+
+  @classmethod
+  @override
+  def create(
+    cls,
+    name: str,
+    features: Sequence[str] = (),
+    url_params: Mapping[str, str] | None = None,
+  ) -> Self:
+    return cls(
+      name=name,
+      features=tuple(features),
+      url_params=immutabledict(url_params or {}),
+    )
 
   @classmethod
   @override
@@ -44,6 +66,12 @@ class BlinkAIModelConfig(ConfigObject):
       is_list=True,
       help="Chromium feature flags required to enable this model.",
     )
+    parser.add_argument(
+      "url_params",
+      type=ObjectParser.dict,
+      default=None,
+      help="Extra workload URL query parameters to use with this model.",
+    )
     return parser
 
   @classmethod
@@ -54,10 +82,17 @@ class BlinkAIModelConfig(ConfigObject):
 
   @override
   def validate(self) -> None:
-    """Validates that the model name and feature flags are non-empty strings."""
+    """Validates the model name, feature flags, and URL parameters."""
     ObjectParser.non_empty_str(self.name, "name")
     for feature in self.features:
       ObjectParser.non_empty_str(feature, "features")
+    for key, value in self.url_params.items():
+      ObjectParser.non_empty_str(key, "url_params key")
+      ObjectParser.non_empty_str(value, f"url_params[{key!r}]")
+      if key in self.RESERVED_URL_PARAMS:
+        raise ValueError(
+          f"Model {self.name!r} cannot override the {key!r} URL parameter."
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -367,6 +402,19 @@ class BlinkAIApiConfig(ConfigObject):
       resolved_model = self.resolve_model_name(substory_name, model)
       features.update(self.get_model_config(resolved_model).features)
     return tuple(features)
+
+  def resolve_url_params(
+    self, substories: Sequence[str] = (), model: str | None = None
+  ) -> immutabledict[str, str]:
+    """Resolves the extra workload URL parameters for a story run."""
+    if not substories:
+      resolved_model = self.default_model if model is None else model
+      return self.get_model_config(resolved_model).url_params
+    params: dict[str, str] = {}
+    for substory_name in substories:
+      resolved_model = self.resolve_model_name(substory_name, model)
+      params.update(self.get_model_config(resolved_model).url_params)
+    return immutabledict(params)
 
   def validate_combined_substories(
     self, substories: Sequence[str], model: str | None = None

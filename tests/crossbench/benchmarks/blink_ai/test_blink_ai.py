@@ -22,6 +22,9 @@ from crossbench.benchmarks.blink_ai.config.base import (
   BlinkAIModelConfig,
   BlinkAISubstoryConfig,
 )
+from crossbench.benchmarks.blink_ai.config.decision_model import (
+  DECISION_MODEL_API,
+)
 from crossbench.benchmarks.blink_ai.config.language_model import (
   LANGUAGE_MODEL_API,
 )
@@ -543,7 +546,10 @@ class BlinkAITestCase(helper.SubStoryTestCase):
   def test_story_filter_cohort_validation(self) -> None:
     self.assertIs(self.benchmark_cls.STORY_FILTER_CLS, BlinkAIStoryFilter)
     self.assertIn("language_model", BlinkAIStoryFilter.api_configs_help())
-    self.assertEqual(BlinkAIStoryFilter.model_choices(), ("default", "v4"))
+    self.assertEqual(
+      BlinkAIStoryFilter.model_choices(),
+      ("default", "v4", "embedding_gemma_v1", "gemma4_cpu"),
+    )
     self.assertTrue(self.benchmark_cls.cli_description())
     with self.assertRaises(ValueError):
       BlinkAIStoryFilter.parse_api_names("language_model,language_model")
@@ -606,6 +612,47 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     )
     with self.assertRaises(ValueError):
       self.benchmark_cls.from_cli_args(tool_conflict_args)
+
+  def test_decision_model_default_stories(self) -> None:
+    stories = self.story_cls.default(api_name="decision_model")
+    self.assertEqual(len(stories), 1)
+    story = stories[0]
+    self.assertTrue(story.has_default_substories)
+    self.assertEqual(story.name, "decision_model")
+    self.assertEqual(
+      story.substories,
+      ("intent_routing", "search_filters", "draft_typing", "feed_ranking"),
+    )
+    self.assertEqual(
+      story.required_features,
+      DECISION_MODEL_API.base_features
+      + ("AIDecisionModelAPI:backend/embedding_gemma_v1",),
+    )
+    self.assertDictEqual(
+      story.url_params,
+      {
+        "api": "decision_model",
+        "stories": "intent_routing,search_filters,draft_typing,feed_ranking",
+      },
+    )
+
+  def test_decision_model_cli_backend(self) -> None:
+    args = self.parse_args("--api=decision_model", "--model=gemma4_cpu")
+    benchmark = self.benchmark_cls.from_cli_args(args)
+    self.assertEqual(len(benchmark.stories), 1)
+    story = benchmark.stories[0]
+    assert isinstance(story, BlinkAIStory)
+    self.assertEqual(story.model, "gemma4_cpu")
+    self.assertEqual(story.url_params["budget"], "small")
+    self.assertTrue(story.test_url.endswith("&budget=small"))
+    flags = self.benchmark_cls.extra_flags(self.browsers[0].attributes(), story)
+    self.assertIn("AIDecisionModelAPI:backend/language_model", str(flags))
+    self.assertIn("OnDeviceModelForceCpuBackend", str(flags))
+
+    with self.assertRaises(ValueError):
+      self.benchmark_cls.from_cli_args(
+        self.parse_args("--api=decision_model", "--model=v4")
+      )
 
   def test_custom_api_config_and_setup_js_global(self) -> None:
     writer_api = BlinkAIApiConfig.create(

@@ -13,6 +13,9 @@ from crossbench.benchmarks.blink_ai.config.base import (
   BlinkAIModelConfig,
   BlinkAISubstoryConfig,
 )
+from crossbench.benchmarks.blink_ai.config.decision_model import (
+  DECISION_MODEL_API,
+)
 from crossbench.benchmarks.blink_ai.config.language_model import (
   LANGUAGE_MODEL_API,
 )
@@ -53,6 +56,40 @@ class BlinkAIConfigTestCase(unittest.TestCase):
       BlinkAIModelConfig.parse("")
     with self.assertRaises(argparse.ArgumentTypeError):
       BlinkAIModelConfig.parse({})
+
+  def test_model_config_url_params(self) -> None:
+    self.assertEqual(BlinkAIModelConfig("v4").url_params, immutabledict())
+    self.assertEqual(BlinkAIModelConfig.parse("v4").url_params, immutabledict())
+
+    cfg = BlinkAIModelConfig.create("slow", url_params={"budget": "small"})
+    self.assertIsInstance(cfg.url_params, immutabledict)
+    self.assertEqual(cfg.url_params, immutabledict({"budget": "small"}))
+    self.assertIsInstance(hash(cfg), int)
+    self.assertEqual(
+      BlinkAIModelConfig.parse(
+        {
+          "name": "slow",
+          "url_params": {
+            "budget": "small",
+          },
+        }
+      ),
+      cfg,
+    )
+    self.assertEqual(
+      BlinkAIModelConfig.parse("{name: 'slow', url_params: {budget: 'small'}}"),
+      cfg,
+    )
+
+    for reserved in ("api", "stories"):
+      with self.assertRaises(ValueError):
+        BlinkAIModelConfig.create("slow", url_params={reserved: "other"})
+    with self.assertRaises(argparse.ArgumentTypeError):
+      BlinkAIModelConfig.create("slow", url_params={"budget": ""})
+    with self.assertRaises(argparse.ArgumentTypeError):
+      BlinkAIModelConfig.parse({"name": "slow", "url_params": {"budget": 1}})
+    with self.assertRaises(argparse.ArgumentTypeError):
+      BlinkAIModelConfig.parse({"name": "slow", "url_params": ["budget"]})
 
   def test_substory_config_parse(self) -> None:
     short_cfg = BlinkAISubstoryConfig.parse("writer_short")
@@ -310,6 +347,69 @@ class BlinkAIConfigTestCase(unittest.TestCase):
       api_cfg.validate_combined_substories(("language_model", "mtp_summary"))
     with self.assertRaises(ValueError):
       api_cfg.validate_combined_substories(("language_model", "tool_calling"))
+
+  def test_resolve_url_params(self) -> None:
+    api_cfg = BlinkAIApiConfig.create(
+      name="writer",
+      js_global="Writer",
+      default_model="fast",
+      models=(
+        BlinkAIModelConfig("fast"),
+        BlinkAIModelConfig.create("slow", url_params={"budget": "small"}),
+      ),
+      substories=(
+        BlinkAISubstoryConfig("short"),
+        BlinkAISubstoryConfig("long", model="slow"),
+      ),
+    )
+    small = immutabledict({"budget": "small"})
+    self.assertEqual(api_cfg.resolve_url_params(), immutabledict())
+    self.assertEqual(api_cfg.resolve_url_params(model="slow"), small)
+    self.assertEqual(api_cfg.resolve_url_params(("short",)), immutabledict())
+    self.assertEqual(api_cfg.resolve_url_params(("long",)), small)
+    self.assertEqual(
+      api_cfg.resolve_url_params(("short",), model="slow"), small
+    )
+    with self.assertRaises(ValueError):
+      api_cfg.resolve_url_params(("long",), model="fast")
+
+  def test_decision_model_api_config_resolution(self) -> None:
+    self.assertIn("decision_model", API_CONFIGS)
+    self.assertEqual(get_api_config("decision_model"), DECISION_MODEL_API)
+    self.assertEqual(DECISION_MODEL_API.js_global, "DecisionModel")
+    self.assertEqual(
+      DECISION_MODEL_API.base_features, LANGUAGE_MODEL_API.base_features
+    )
+    self.assertEqual(DECISION_MODEL_API.default_model, "embedding_gemma_v1")
+    self.assertEqual(
+      DECISION_MODEL_API.default_substories,
+      DECISION_MODEL_API.all_substory_names,
+    )
+    DECISION_MODEL_API.validate_combined_substories(
+      DECISION_MODEL_API.default_substories
+    )
+
+    self.assertEqual(
+      DECISION_MODEL_API.resolve_features(("intent_routing",)),
+      DECISION_MODEL_API.base_features
+      + ("AIDecisionModelAPI:backend/embedding_gemma_v1",),
+    )
+    self.assertEqual(
+      DECISION_MODEL_API.resolve_url_params(("intent_routing",)),
+      immutabledict(),
+    )
+    self.assertIn(
+      "AIDecisionModelAPI:backend/language_model",
+      DECISION_MODEL_API.resolve_features(
+        ("intent_routing",), model="gemma4_cpu"
+      ),
+    )
+    self.assertEqual(
+      DECISION_MODEL_API.resolve_url_params(
+        ("intent_routing",), model="gemma4_cpu"
+      ),
+      immutabledict({"budget": "small"}),
+    )
 
 
 if __name__ == "__main__":

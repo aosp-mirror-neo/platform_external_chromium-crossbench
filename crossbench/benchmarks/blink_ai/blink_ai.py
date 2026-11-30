@@ -162,9 +162,13 @@ class BlinkAIStory(PressBenchmarkStory):
 
   @property
   def url_params(self) -> dict[str, str]:
+    model_params = self._api_config.resolve_url_params(
+      self.substories, model=self._model
+    )
     return {
       "api": self.api_name,
       "stories": ",".join(self.substories),
+      **model_params,
     }
 
   @property
