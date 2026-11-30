@@ -287,12 +287,7 @@ class TestBrowserVariantsConfig(BaseConfigTestCase):
       desktop_config,
     ]
     self.assertFalse(self.platform.sh_results)
-    sh_results = [ADB_DEVICES_SINGLE_OUTPUT] * 2
-    if self.platform.is_macos:
-      # For `brew --prefix`.
-      sh_results.insert(0, ShResult(returncode=1))
-    # Note: insert() on self.platform.sh_results fails, that returns a copy.
-    self.platform.sh_results = sh_results
+    self.platform.sh_results = [ADB_DEVICES_SINGLE_OUTPUT] * 2
 
     def mock_get_browser_cls(browser_config: BrowserConfig):
       if browser_config is adb_config:
@@ -353,14 +348,7 @@ class TestBrowserVariantsConfig(BaseConfigTestCase):
       "List of devices attached\n"
       "192.168.0.1:5555 device product:sdk model:m device:d\n"
     )
-    sh_results = [adb_ip_devices] * 5
-    if self.platform.is_macos:
-      # For `brew --prefix`.
-      sh_results.insert(1, ShResult(returncode=1))
-      sh_results.insert(4, ShResult(returncode=1))
-      sh_results.append(adb_ip_devices)
-    # Note: insert() on self.platform.sh_results fails, that returns a copy.
-    self.platform.sh_results = sh_results
+    self.platform.sh_results = [adb_ip_devices] * 5
 
     def mock_get_browser_platform(
       browser_config: BrowserConfig,

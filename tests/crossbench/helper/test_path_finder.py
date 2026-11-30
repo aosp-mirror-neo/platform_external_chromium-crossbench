@@ -46,10 +46,12 @@ class ChromiumCheckoutFinderTestCase(BaseCheckoutTestCase):
     self.assertIsNone(ChromiumCheckoutFinder(self.platform).local_path)
 
   def test_known_location(self):
-    checkout_dir = pathlib.Path.home() / "Documents/chromium/src"
-    self.assertIsNone(ChromiumCheckoutFinder(self.platform).path)
-    self._add_chrome_checkout_files(checkout_dir)
-    self.assertEqual(ChromiumCheckoutFinder(self.platform).path, checkout_dir)
+    for subdir in ("Documents/chromium/src", "src/chromium/src"):
+      checkout_dir = pathlib.Path.home() / subdir
+      self.assertIsNone(ChromiumCheckoutFinder(self.platform).path)
+      self._add_chrome_checkout_files(checkout_dir)
+      self.assertEqual(ChromiumCheckoutFinder(self.platform).path, checkout_dir)
+      self.platform.rm(checkout_dir, dir=True)
 
   def test_chromium_src_env(self):
     with mock.patch.dict(os.environ, {}, clear=True):

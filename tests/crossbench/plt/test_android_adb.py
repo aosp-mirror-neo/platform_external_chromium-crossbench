@@ -198,10 +198,6 @@ class BaseAndroidAdbMockPlatformTestCase(BasePosixMockPlatformTestCase):
     self.addCleanup(adb_patcher.stop)
 
   def expect_startup_devices(self, devices: str = ADB_DEVICES_SAMPLE_OUTPUT):
-    if self.host_platform.is_macos:
-      self.host_platform.expect_sh(
-        "brew", "--prefix", result=ShResult(returncode=1)
-      )
     self.host_platform.expect_sh(pathlib.Path("adb"), "start-server")
     self.host_platform.expect_sh(
       pathlib.Path("adb"), "devices", "-l", result=devices
@@ -1858,6 +1854,45 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
           parse_binary_manifest_package_name(manifest_file.read()), package_name
         )
 
+  def test_install_apks_resolves_bundletool(self) -> None:
+    apks_path = self.create_file("app.apks")
+    bundletool_jar = self.create_file("bundletool.jar")
+    java_bin = self.create_file("jdk/bin/java")
+    self.host_platform.expect_sh(
+      java_bin,
+      "-jar",
+      bundletool_jar,
+      "install-apks",
+      f"--apks={apks_path}",
+      f"--adb={self.adb._adb_bin}",
+      f"--device-id={self.DEVICE_ID}",
+    )
+    with (
+      mock.patch(
+        "crossbench.plt.android_adb.Binaries.BUNDLETOOL.resolve",
+        return_value=bundletool_jar,
+      ),
+      mock.patch(
+        "crossbench.plt.android_adb.Binaries.JAVA.resolve",
+        return_value=java_bin,
+      ),
+    ):
+      self.adb.install_apks(apks_path)
+
+    bundletool_bin = self.create_file("bundletool")
+    self.host_platform.expect_sh(
+      bundletool_bin,
+      "install-apks",
+      f"--apks={apks_path}",
+      f"--adb={self.adb._adb_bin}",
+      f"--device-id={self.DEVICE_ID}",
+    )
+    with mock.patch(
+      "crossbench.plt.android_adb.Binaries.BUNDLETOOL.resolve",
+      return_value=bundletool_bin,
+    ):
+      self.adb.install_apks(apks_path)
+
   def test_get_ui_element_rect(self) -> None:
     mock_ad = mock.MagicMock()
     mock_ui_obj = mock.MagicMock()
@@ -1908,10 +1943,6 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
   def _create_platform_with_adb_path(
     self, adb_bin: pth.AnyPath
   ) -> AndroidAdbPlatform:
-    if self.host_platform.is_macos:
-      self.host_platform.expect_sh(
-        "brew", "--prefix", result=ShResult(returncode=1)
-      )
     self.host_platform.expect_sh(adb_bin, "start-server")
     devices_output = (
       "List of devices attached\n"

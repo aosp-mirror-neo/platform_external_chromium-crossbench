@@ -4,7 +4,6 @@
 
 import abc
 import logging
-import subprocess
 import sys
 from typing import TYPE_CHECKING, Final, Iterator, Sequence, override
 
@@ -383,35 +382,6 @@ class WprGoFinder(BaseCrossbenchPathFinder):
   @override
   def crossbench_path(cls) -> pth.AnyPath:
     return pth.AnyPath("third_party/webpagereplay")
-
-
-class BundletoolFinder(BaseChromiumPathFinder):
-  @classmethod
-  @override
-  def chrome_path(cls) -> pth.AnyPath:
-    return pth.AnyPath(
-      "third_party/android_build_tools/bundletool/cipd/bundletool.jar"
-    )
-
-  @override
-  def candidates(self) -> tuple[pth.AnyPath, ...]:
-    super_candidates: tuple[pth.AnyPath, ...] = super().candidates()
-    if not self.platform.is_macos:
-      return super_candidates
-
-    try:
-      brew_path: pth.LocalPath = self.platform.local_path(
-        self.platform.sh_stdout("brew", "--prefix").strip("\n")
-      )
-    except FileNotFoundError:
-      return super_candidates
-    except subprocess.CalledProcessError:
-      return super_candidates
-
-    return (
-      *super_candidates,
-      self.platform.local_path(brew_path / "bin/bundletool"),
-    )
 
 
 class LlvmSymbolizerFinder(BaseChromiumPathFinder):

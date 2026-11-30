@@ -284,7 +284,7 @@ class DriverConfigTestCase(BaseConfigTestCase):
     self.assertEqual(ipv6_config.device_id, "[::1]:5555")
     self.assertEqual(len(self.platform.sh_cmds), 0)
 
-    sh_results = [
+    self.platform.sh_results = [
       ShResult(""),
       ShResult("List of devices attached\n"),
       ShResult(f"connected to {serial}\n"),
@@ -293,9 +293,6 @@ class DriverConfigTestCase(BaseConfigTestCase):
         f"{serial} device product:brya model:mica device:mica\n"
       ),
     ]
-    if self.platform.is_macos:
-      sh_results.insert(0, ShResult(returncode=1))
-    self.platform.sh_results = sh_results
     adb_platform = short_config.get_platform()
     assert isinstance(adb_platform, AndroidAdbPlatform)
     self.assertEqual(adb_platform.adb.serial_id, serial)
@@ -306,8 +303,6 @@ class DriverConfigTestCase(BaseConfigTestCase):
       ShResult(""),
       ADB_DEVICES_OUTPUT,
     ]
-    if self.platform.is_macos:
-      sh_results.insert(1, ShResult(returncode=1))
     self.platform.sh_results = list(sh_results)
     default_config = DriverConfig.parse_dict(
       {

@@ -23,7 +23,7 @@ import psutil
 from crossbench import path as pth
 from crossbench.helper.size import Size
 from crossbench.plt.base import Platform
-from crossbench.plt.bin import Binaries
+from crossbench.plt.bin import WIN_BINARY_SUFFIXES, Binaries
 from crossbench.plt.process_meminfo import ProcessMeminfo
 from crossbench.plt.signals import WinSignals
 from crossbench.plt.version import PlatformVersion
@@ -217,11 +217,17 @@ class WinPlatform(Platform):
     app_or_bin_path: pth.AnyPath = self.path(app_or_bin)
     if not app_or_bin_path.parts:
       raise ValueError("Got empty path")
-    if app_or_bin_path.suffix.lower() not in (".exe", ".bat"):
+    suffix = app_or_bin_path.suffix.lower()
+    if suffix not in WIN_BINARY_SUFFIXES:
+      suffixes_str = ", ".join(repr(s) for s in WIN_BINARY_SUFFIXES)
       raise ValueError(
-        "Expected executable path with '.exe' or '.bat' suffix, "
+        f"Expected executable path with {suffixes_str} suffix, "
         f"but got: {app_or_bin_path.name!r}"
       )
+    if suffix == ".jar":
+      if self.is_file(expanded_path := self.expanduser(app_or_bin_path)):
+        return expanded_path
+      return None
     if result_path := self.which(app_or_bin):
       if not self.exists(result_path):
         raise RuntimeError(f"Resolved binary {result_path} does not exist.")

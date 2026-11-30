@@ -416,6 +416,75 @@ class BinariesTestCase(CrossbenchFakeFsTestCase):
 
     self.assertEqual(Binaries.ADB.resolve(linux_plt), adb_path)
 
+  def test_bundletool_paths(self) -> None:
+    linux_plt = LinuxMockPlatform()
+    linux_plt.environ.pop("BUNDLETOOL_JAR", None)
+    linux_plt.environ.pop("CHROMIUM_SRC", None)
+    _find_chromium_checkout.cache_clear()
+    self.assertIsNone(Binaries.BUNDLETOOL.search(linux_plt))
+
+    opt_jar = linux_plt.local_path("/opt/bundletool/bundletool.jar")
+    self.fs.create_file(opt_jar, st_size=100)
+    self.assertEqual(Binaries.BUNDLETOOL.resolve(linux_plt), opt_jar)
+
+    src_checkout = linux_plt.home() / "src/chromium/src"
+    self.setup_chromium_checkout(src_checkout)
+    checkout_jar = (
+      src_checkout
+      / "third_party/android_build_tools/bundletool/cipd/bundletool.jar"
+    )
+    self.fs.create_file(checkout_jar, st_size=100)
+    _find_chromium_checkout.cache_clear()
+    self.assertEqual(Binaries.BUNDLETOOL.resolve(linux_plt), checkout_jar)
+
+    env_jar = linux_plt.local_path("/custom/bundletool.jar")
+    self.fs.create_file(env_jar, st_size=100)
+    linux_plt.environ["BUNDLETOOL_JAR"] = str(env_jar)
+    self.assertEqual(Binaries.BUNDLETOOL.resolve(linux_plt), env_jar)
+
+    override_jar = linux_plt.local_path("/override/bundletool.jar")
+    self.fs.create_file(override_jar, st_size=100)
+    with linux_plt.override_binary(Binaries.BUNDLETOOL, override_jar):
+      self.assertEqual(Binaries.BUNDLETOOL.resolve(linux_plt), override_jar)
+
+    macos_plt = MacOsMockPlatform()
+    macos_plt.environ.pop("BUNDLETOOL_JAR", None)
+    macos_plt.environ.pop("CHROMIUM_SRC", None)
+    linux_plt.rm(src_checkout, dir=True)
+    _find_chromium_checkout.cache_clear()
+    self.assertEqual(Binaries.BUNDLETOOL.resolve(macos_plt), opt_jar)
+    homebrew_bin = macos_plt.local_path("/opt/homebrew/bin/bundletool")
+    self.fs.create_file(homebrew_bin, st_size=100)
+    self.assertEqual(Binaries.BUNDLETOOL.resolve(macos_plt), homebrew_bin)
+
+    win_plt = WinMockPlatform()
+    win_plt.environ.pop("BUNDLETOOL_JAR", None)
+    win_jar = win_plt.path("C:/custom/bundletool.jar")
+    self.fs.create_file(win_plt.local_path(win_jar), st_size=100)
+    win_plt.environ["BUNDLETOOL_JAR"] = str(win_jar)
+    self.assertEqual(Binaries.BUNDLETOOL.resolve(win_plt), win_jar)
+
+  def test_java_paths(self) -> None:
+    linux_plt = LinuxMockPlatform()
+    chrome_src = linux_plt.local_path("/fake/chrome/src")
+    self.setup_chromium_checkout(chrome_src)
+    linux_plt.environ["CHROMIUM_SRC"] = str(chrome_src)
+    _find_chromium_checkout.cache_clear()
+
+    java_path = chrome_src / "third_party/jdk/current/bin/java"
+    self.fs.create_file(java_path, st_size=100)
+    self.assertEqual(Binaries.JAVA.resolve(linux_plt), java_path)
+
+    win_plt = WinMockPlatform()
+    win_paths = Binaries.JAVA.platform_path(win_plt)
+    self.assertIsInstance(win_paths[0], ChromePath)
+    self.assertEqual(
+      win_paths[0].relative_path,
+      pth.AnyPath("third_party/jdk/current/bin/java.exe"),
+    )
+    self.assertIsInstance(win_paths[1], SystemPath)
+    self.assertEqual(win_paths[1].binary, pth.AnyPath("java.exe"))
+
   def test_llvm_symbolizer_paths(self) -> None:
     linux_plt = LinuxMockPlatform()
     chrome_src = linux_plt.local_path("/fake/chrome/src")
@@ -582,6 +651,7 @@ class BinaryPathTestCase(CrossbenchFakeFsTestCase):
       ChromePath("third_party/hello/adb").validate_win()
     ChromePath("third_party/hello/adb.exe").validate_win()
     ChromePath("third_party/hello/adb.bat").validate_win()
+    ChromePath("third_party/hello/bundletool.jar").validate_win()
 
   def test_chrome_path(self):
     linux_plt = LinuxMockPlatform()
@@ -624,6 +694,8 @@ class BinaryPathTestCase(CrossbenchFakeFsTestCase):
     self.assertIs(chrome_path_upper_exe.for_windows(), chrome_path_upper_exe)
     chrome_path_upper_bat = ChromePath("third_party/hello/adb.BAT")
     self.assertIs(chrome_path_upper_bat.for_windows(), chrome_path_upper_bat)
+    chrome_path_jar = ChromePath("third_party/hello/bundletool.jar")
+    self.assertIs(chrome_path_jar.for_windows(), chrome_path_jar)
 
   def test_chrome_build_path_validation(self) -> None:
     with self.assertRaises(ValueError):

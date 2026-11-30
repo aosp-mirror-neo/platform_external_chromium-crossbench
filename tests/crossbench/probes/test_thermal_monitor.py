@@ -11,7 +11,6 @@ from tests.crossbench.mock_browser import MockChromeAndroidStable
 from tests.crossbench.mock_helper import (
   AndroidAdbMockPlatform,
   MockAdb,
-  ShResult,
 )
 from tests.crossbench.runner.helper import BaseRunnerTestCase
 
@@ -63,8 +62,6 @@ class ThermalStatusTestCase(unittest.TestCase):
 class TestThermalMonitorProbe(BaseRunnerTestCase):
   def test_android_run(self):
     self.fs.create_file("/usr/bin/adb", contents="adb")
-    if self.platform.is_macos:
-      self.platform.expect_sh("brew", "--prefix", result=ShResult(returncode=1))
     self.platform.expect_sh(
       "/usr/bin/adb",
       "devices",

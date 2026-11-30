@@ -54,7 +54,6 @@ from crossbench.benchmarks.loading.point import Point
 from crossbench.browsers.chromium.devtools import DevToolsRemoteClient
 from crossbench.config import ConfigEnum
 from crossbench.flags.base import Flags, FlagsData
-from crossbench.helper.path_finder import BundletoolFinder
 from crossbench.helper.size import Size
 from crossbench.helper.wait import WaitRange
 from crossbench.parse import NumberParser, ObjectParser
@@ -349,9 +348,10 @@ class Adb:
   ) -> None:
     self._host_platform: Final[Platform] = host_platform
     self._adb_bin: Final[pth.AnyPath] = _find_adb_bin(host_platform, adb_bin)
-    self._bundletool: Final[pth.AnyPath | None] = BundletoolFinder.find_binary(
-      host_platform, bundletool
-    )
+    parsed_bundletool: pth.AnyPath | None = None
+    if bundletool:
+      parsed_bundletool = host_platform.parse_binary_path(bundletool)
+    self._bundletool: Final[pth.AnyPath | None] = parsed_bundletool
     serial_id, device_info = self._start(device_identifier)
     self._serial_id: Final[str] = serial_id
     self._device_info: Final[AndroidDeviceInfo] = device_info
@@ -849,15 +849,15 @@ class Adb:
   ) -> None:
     if not self._host_platform.exists(apks):
       raise ValueError(f"APK {apks} does not exist on {self._host_platform}.")
-    if self._bundletool is None:
-      raise RuntimeError(
-        "Could not find bundletool binary required for install_apks"
-      )
-    if self._bundletool.suffix == ".jar":
-      binary = ["java", "-jar", str(self._bundletool)]
+    bundletool = self._bundletool or Binaries.BUNDLETOOL.resolve(
+      self._host_platform
+    )
+    if bundletool.suffix.lower() == ".jar":
+      java_bin = Binaries.JAVA.resolve(self._host_platform)
+      binary: ListCmdArgs = [java_bin, "-jar", bundletool]
     else:
-      binary = [str(self._bundletool)]
-    cmd = [
+      binary = [bundletool]
+    cmd: ListCmdArgs = [
       *binary,
       "install-apks",
       f"--apks={apks}",

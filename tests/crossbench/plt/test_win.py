@@ -175,6 +175,11 @@ class WinMockPlatformTestCase(
       self.assertEqual(self.platform.search_app(bin_path), bin_path)
     cm.assert_called_once_with(os.fspath(bin_path))
 
+    jar_path = self.path("C:/tools/bundletool.jar")
+    self.assertIsNone(self.platform.search_binary(jar_path))
+    self.fs.create_file(self.platform.local_path(jar_path), st_size=100)
+    self.assertEqual(self.platform.search_binary(jar_path), jar_path)
+
   def test_machine_arch_amd64(self):
     cpu_caption = textwrap.dedent("""
         Caption

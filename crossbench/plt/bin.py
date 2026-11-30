@@ -23,10 +23,14 @@ if TYPE_CHECKING:
   type BinaryLookup = pth.AnyPathLike | tuple[pth.AnyPathLike, ...]
 
 
+WIN_BINARY_SUFFIXES: Final[tuple[str, ...]] = (".exe", ".bat", ".jar")
+
+
 def validate_win_binary(binary_name: str) -> None:
-  if not binary_name.lower().endswith((".exe", ".bat")):
+  if not binary_name.lower().endswith(WIN_BINARY_SUFFIXES):
+    suffixes_str = ", ".join(repr(suffix) for suffix in WIN_BINARY_SUFFIXES)
     raise ValueError(
-      f"Windows binary {binary_name} should have '.exe' or '.bat' suffix"
+      f"Windows binary {binary_name} should have {suffixes_str} suffix"
     )
 
 
@@ -51,7 +55,7 @@ class BinaryPath(abc.ABC):
     """Return a windows compatible version of this lookup."""
     if not (path := self.path):
       return self
-    if path.suffix.lower() in (".exe", ".bat"):
+    if path.suffix.lower() in WIN_BINARY_SUFFIXES:
       return self
     cls = cast(Callable[[str], Self], type(self))
     return cls(f"{path}.exe")
@@ -82,10 +86,13 @@ class EnvVarPath(BinaryPath):
     assert env_var, "ENV_VAR must be a non-empty string"
     self.env_var: Final[str] = env_var
 
+  @override
   def resolve(self, platform: Platform) -> pth.AnyPath | None:
-    if env_path_str := platform.environ.get(self.env_var):
-      return platform.search_binary(env_path_str)
-    return None
+    if not (env_path_str := platform.environ.get(self.env_var)):
+      return None
+    if platform.is_file(candidate := platform.expanduser(env_path_str)):
+      return candidate
+    return platform.search_binary(env_path_str)
 
 
 class XcodeXctestrunPath(BinaryPath):
@@ -506,12 +513,48 @@ class Binaries:
       AndroidBuildToolPath("aapt.exe", "Android/sdk"),
     ),
   )
+  BUNDLETOOL: ClassVar[Binary] = Binary(
+    "bundletool",
+    macos=(
+      EnvVarPath("BUNDLETOOL_JAR"),
+      ChromePath(
+        "third_party/android_build_tools/bundletool/cipd/bundletool.jar"
+      ),
+      "bundletool",
+      pth.AnyPath("/opt/homebrew/bin/bundletool"),
+      pth.AnyPath("/usr/local/bin/bundletool"),
+      pth.AnyPath("/opt/bundletool/bundletool.jar"),
+    ),
+    linux=(
+      EnvVarPath("BUNDLETOOL_JAR"),
+      ChromePath(
+        "third_party/android_build_tools/bundletool/cipd/bundletool.jar"
+      ),
+      "bundletool",
+      pth.AnyPath("/opt/bundletool/bundletool.jar"),
+    ),
+    win=(
+      EnvVarPath("BUNDLETOOL_JAR"),
+      ChromePath(
+        "third_party/android_build_tools/bundletool/cipd/bundletool.jar"
+      ),
+      "bundletool.bat",
+      "bundletool.exe",
+    ),
+  )
   CPIO: ClassVar = LinuxBinary("cpio")
   FFMPEG: ClassVar = Binary("ffmpeg", posix="ffmpeg")
   GCERT: ClassVar = Binary("gcert", posix="gcert")
   GCERTSTATUS: ClassVar = Binary("gcertstatus", posix="gcertstatus")
   GCLOUD: ClassVar = Binary("gcloud", default="gcloud")
   IPROXY: ClassVar = Binary("iproxy", posix="iproxy")
+  JAVA: ClassVar[Binary] = Binary(
+    "java",
+    default=(
+      ChromePath("third_party/jdk/current/bin/java"),
+      "java",
+    ),
+  )
   LSCPU: ClassVar = LinuxBinary("lscpu")
   LUCI_AUTH: ClassVar = Binary("luci-auth", default="luci-auth")
   MONTAGE: ClassVar = Binary("montage", posix="montage")
