@@ -12,12 +12,14 @@ from unittest import mock
 
 from crossbench.browsers.settings import Settings
 from crossbench.browsers.webdriver import RemoteWebDriver
+from crossbench.cli.config.env import EnvConfig, ValidationMode
 from crossbench.device_config import (
   DeviceConfigMap,
   DeviceConfigValueError,
   RequiredDeviceConfig,
   RequiredDeviceConfigMode,
 )
+from crossbench.env.base import ValidationError
 from crossbench.exception import MultiException
 from crossbench.flags.base import Flags
 from crossbench.helper import input_helper
@@ -702,6 +704,118 @@ class RunnerTestCase(BaseRunnerTestCase):
     self.assertTrue(probes)
     self.assertEqual(probes[-1], js_probe)
     self.assertEqual(probes[-2], trace_processor_probe)
+
+  def test_mute_audio_disabled_by_default(self):
+    runner = self.default_runner()
+    with mock.patch.object(
+      self.platform, "mute_audio", wraps=self.platform.mute_audio
+    ) as mute_mock:
+      runner.run()
+    mute_mock.assert_not_called()
+
+  def test_mute_audio_enabled(self):
+    runner = self.default_runner(env_config=EnvConfig(audio_muted=True))
+    with mock.patch.object(
+      self.platform, "mute_audio", wraps=self.platform.mute_audio
+    ) as mute_mock:
+      runner.run()
+    mute_mock.assert_called_once_with()
+
+  def test_mute_audio_skipped_on_dry_run(self):
+    runner = self.default_runner(env_config=EnvConfig(audio_muted=True))
+    with mock.patch.object(
+      self.platform, "mute_audio", wraps=self.platform.mute_audio
+    ) as mute_mock:
+      runner.run(is_dry_run=True)
+    mute_mock.assert_not_called()
+
+  def test_mute_audio_only_mutes_browser_platforms(self):
+    # FullMockPlatform is dynamically bound to an OS-specific mock class.
+    # pyrefly: ignore[invalid-inheritance]
+    class RemoteMockPlatform(FullMockPlatform):
+      @property
+      def key(self) -> tuple[str, ...]:
+        return ("remote", "remote-mock-platform")
+
+    remote_platform = RemoteMockPlatform()
+    remote_browser = MockChromeDev(
+      "chrome-dev_remote", settings=Settings(platform=remote_platform)
+    )
+    runner = self.default_runner(
+      browsers=(remote_browser,), env_config=EnvConfig(audio_muted=True)
+    )
+    with (
+      mock.patch.object(
+        self.platform, "mute_audio", wraps=self.platform.mute_audio
+      ) as host_mute_mock,
+      mock.patch.object(
+        remote_platform, "mute_audio", wraps=remote_platform.mute_audio
+      ) as remote_mute_mock,
+    ):
+      runner.run()
+    host_mute_mock.assert_not_called()
+    remote_mute_mock.assert_called_once_with()
+
+  def test_mute_audio_unsupported_throw(self):
+    runner = Runner(
+      self.out_dir,
+      browsers=self.browsers,
+      benchmark=self.benchmark,
+      platform=self.platform,
+      env_config=EnvConfig(audio_muted=True),
+      env_validation_mode=ValidationMode.THROW,
+      throw=True,
+      in_memory_result_db=True,
+    )
+    with (
+      mock.patch.object(
+        self.platform,
+        "mute_audio",
+        side_effect=NotImplementedError("unsupported"),
+      ),
+      self.assertRaisesRegex(ValidationError, "unsupported"),
+    ):
+      runner.run()
+
+  def test_mute_audio_unsupported_warn(self):
+    runner = Runner(
+      self.out_dir,
+      browsers=self.browsers,
+      benchmark=self.benchmark,
+      platform=self.platform,
+      env_config=EnvConfig(audio_muted=True),
+      env_validation_mode=ValidationMode.WARN,
+      throw=True,
+      in_memory_result_db=True,
+    )
+    with (
+      mock.patch.object(
+        self.platform,
+        "mute_audio",
+        side_effect=NotImplementedError("unsupported"),
+      ),
+      self.assertLogs(level="WARNING") as logs,
+    ):
+      runner.run()
+    self.assertIn("unsupported", "\n".join(logs.output))
+
+  def test_mute_audio_unsupported_skip(self):
+    runner = Runner(
+      self.out_dir,
+      browsers=self.browsers,
+      benchmark=self.benchmark,
+      platform=self.platform,
+      env_config=EnvConfig(audio_muted=True),
+      env_validation_mode=ValidationMode.SKIP,
+      throw=True,
+      in_memory_result_db=True,
+    )
+    with mock.patch.object(
+      self.platform,
+      "mute_audio",
+      side_effect=NotImplementedError("unsupported"),
+    ):
+      runner.run()
 
 
 class CustomException(Exception):

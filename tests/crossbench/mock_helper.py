@@ -615,6 +615,10 @@ class MockPlatformMixin(Platform):
   def disable_secure_windows(self) -> Iterator[None]:
     yield
 
+  @contextlib.contextmanager
+  def mute_audio(self) -> Iterator[None]:
+    yield
+
 
 class MockFd:
   def __init__(self):

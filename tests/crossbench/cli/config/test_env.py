@@ -217,6 +217,20 @@ class EnvironmentConfigTestCase(BaseConfigTestCase):
     with self.assertRaises(ValueError):
       env_a.merge(env_conflict)
 
+  def test_parse_audio_muted(self):
+    self.assertIsNone(EnvConfig().audio_muted)
+    self.assertTrue(EnvConfig.parse({"audio_muted": True}).audio_muted)
+    self.assertFalse(EnvConfig.parse({"audio_muted": False}).audio_muted)
+
+    muted = EnvConfig(audio_muted=True)
+    unmuted = EnvConfig(audio_muted=False)
+    default = EnvConfig()
+    self.assertTrue(default.merge(muted).audio_muted)
+    self.assertTrue(muted.merge(default).audio_muted)
+    self.assertTrue(muted.merge(muted).audio_muted)
+    with self.assertRaises(ValueError):
+      muted.merge(unmuted)
+
   def test_parse_example_config_file(self):
     example_config_file = test_helper.config_dir() / "doc/env.config.hjson"
     self.fs.add_real_file(example_config_file)

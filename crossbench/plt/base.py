@@ -1464,6 +1464,15 @@ class Platform(abc.ABC):
     """
     yield
 
+  @contextlib.contextmanager
+  def mute_audio(self) -> Iterator[None]:
+    """
+    Mute audio output while active.
+    """
+    raise NotImplementedError(
+      f"'mute_audio' is only supported on Android (got {self})"
+    )
+
   def set_all_cpus_power_mode(self, mode: str | None) -> None:
     raise NotImplementedError(
       "'set_all_cpus_power_mode' is only available on Android for now"

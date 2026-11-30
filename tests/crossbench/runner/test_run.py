@@ -20,6 +20,7 @@ from tests.crossbench.runner.helper import MockProbe
 if TYPE_CHECKING:
   from crossbench.benchmarks.base import Benchmark
   from crossbench.browsers.browser import Browser
+  from crossbench.cli.config.env import EnvConfig
   from crossbench.probes.probe import Probe
   from crossbench.runner.runner import Runner
 
@@ -35,6 +36,7 @@ class RunTestCase(BaseRunGroupTestCase):
     create_symlinks: bool = False,
     disabled_probes: Iterable[str] = (),
     pause_on_error: bool = False,
+    env_config: EnvConfig | None = None,
   ) -> Runner:
     return super().default_runner(
       browsers,
@@ -44,6 +46,7 @@ class RunTestCase(BaseRunGroupTestCase):
       create_symlinks,
       disabled_probes,
       pause_on_error,
+      env_config,
     )
 
   def _create_run(self) -> Run:

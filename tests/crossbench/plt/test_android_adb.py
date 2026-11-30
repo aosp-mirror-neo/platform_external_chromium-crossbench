@@ -1542,6 +1542,38 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     with self.platform.disable_secure_windows():
       pass
 
+  def test_mute_audio(self) -> None:
+    self.expect_sh("cmd audio is-stream-mute 3", result="false\n")
+    self.expect_sh("cmd audio adj-mute 3")
+    self.expect_sh("cmd audio adj-unmute 3")
+    with self.platform.mute_audio():
+      pass
+
+  def test_mute_audio_restores_on_exception(self) -> None:
+    self.expect_sh("cmd audio is-stream-mute 3", result="false\n")
+    self.expect_sh("cmd audio adj-mute 3")
+    self.expect_sh("cmd audio adj-unmute 3")
+    with (
+      self.assertRaisesRegex(RuntimeError, "boom"),
+      self.platform.mute_audio(),
+    ):
+      raise RuntimeError("boom")
+
+  def test_mute_audio_already_muted(self) -> None:
+    self.expect_sh("cmd audio is-stream-mute 3", result="true\n")
+    with self.platform.mute_audio():
+      pass
+
+  def test_mute_audio_unknown_state(self) -> None:
+    for invalid_output in ("", "Unknown command\n"):
+      with self.subTest(output=invalid_output):
+        self.expect_sh("cmd audio is-stream-mute 3", result=invalid_output)
+        with self.assertRaisesRegex(
+          NotImplementedError, "Could not determine current audio mute state"
+        ):
+          with self.platform.mute_audio():
+            pass
+
   def test_lock_screen(self):
     self.expect_sh("input keyevent KEYCODE_POWER")
     self.platform.lock_screen()

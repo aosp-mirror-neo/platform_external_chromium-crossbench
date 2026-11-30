@@ -21,6 +21,7 @@ from tests.crossbench.mock_helper import (
 if TYPE_CHECKING:
   from crossbench.benchmarks.base import Benchmark
   from crossbench.browsers.browser import Browser
+  from crossbench.cli.config.env import EnvConfig
   from crossbench.probes.probe import Probe
 
 from tests.crossbench.runner.mocks import (
@@ -112,6 +113,7 @@ class BaseRunnerTestCase(
     create_symlinks: bool = True,
     disabled_probes: Iterable[str] = (),
     pause_on_error: bool = False,
+    env_config: EnvConfig | None = None,
   ) -> Runner:
     return Runner(
       self.out_dir,
@@ -119,6 +121,7 @@ class BaseRunnerTestCase(
       benchmark=benchmark or self.benchmark,
       probes=probes or (),
       platform=self.platform,
+      env_config=env_config,
       create_symlinks=create_symlinks,
       throw=throw,
       in_memory_result_db=True,

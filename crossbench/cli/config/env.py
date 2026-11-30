@@ -121,6 +121,7 @@ ENV_CONFIG_PRESETS: Final[dict[str, EnvConfig]] = {}
 class EnvConfig(ConfigObject):
   IGNORE: ClassVar[None] = None
 
+  audio_muted: bool | None = IGNORE
   browser_allow_background: bool | None = IGNORE
   browser_allow_existing_process: bool | None = IGNORE
   browser_is_headless: bool | None = IGNORE
@@ -170,6 +171,9 @@ class EnvConfig(ConfigObject):
   @override
   def config_parser(cls) -> ConfigParser[Self]:
     parser = ConfigParser(cls)
+    parser.add_argument(
+      "audio_muted", type=ObjectParser.bool, default=cls.IGNORE
+    )
     parser.add_argument("browser_allow_background", type=ObjectParser.bool)
     parser.add_argument(
       "browser_allow_existing_process",
@@ -222,6 +226,11 @@ class EnvConfig(ConfigObject):
 
   def merge(self, other: EnvConfig) -> EnvConfig:
     return EnvConfig(
+      audio_muted=merge_bool(
+        "audio_muted",
+        self.audio_muted,
+        other.audio_muted,
+      ),
       browser_allow_background=merge_bool(
         "browser_allow_background",
         self.browser_allow_background,

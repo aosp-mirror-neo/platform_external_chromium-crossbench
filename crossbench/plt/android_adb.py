@@ -156,6 +156,8 @@ _USER_SECTION_RE: Final[re.Pattern[str]] = re.compile(r"^User UserInfo\{(\d+):")
 _GOOGLE_ACCOUNT_RE: Final[re.Pattern[str]] = re.compile(
   r"Account \{name=([^,]+),\s*type=com\.google\}"
 )
+# https://developer.android.com/reference/android/media/AudioManager#STREAM_MUSIC
+_AUDIO_STREAM_MUSIC: Final[str] = "3"
 
 # Template for Perfetto config to capture Java heaps.
 ANDROID_JAVA_HPROF_PERFETTO_CFG: Final = """buffers {{
@@ -2274,6 +2276,35 @@ class AndroidAdbPlatform(EvemuPlatformMixin, RemotePosixPlatform):
       self.adb.shell(
         "settings", "delete", "--user", "0", "secure", "disable_secure_windows"
       )
+
+  def _is_music_muted(self) -> bool | None:
+    output = self.adb.shell_stdout(
+      "cmd", "audio", "is-stream-mute", _AUDIO_STREAM_MUSIC, check=False
+    ).strip()
+    match output:
+      case "true":
+        return True
+      case "false":
+        return False
+      case _:
+        return None
+
+  @override
+  @contextlib.contextmanager
+  def mute_audio(self) -> Iterator[None]:
+    is_muted = self._is_music_muted()
+    if is_muted is None:
+      raise NotImplementedError(
+        f"Could not determine current audio mute state on {self}"
+      )
+    if is_muted:
+      yield
+      return
+    self.adb.shell("cmd", "audio", "adj-mute", _AUDIO_STREAM_MUSIC)
+    try:
+      yield
+    finally:
+      self.adb.shell("cmd", "audio", "adj-unmute", _AUDIO_STREAM_MUSIC)
 
   @override
   @contextlib.contextmanager

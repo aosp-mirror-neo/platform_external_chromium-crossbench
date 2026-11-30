@@ -686,6 +686,7 @@ class Runner:
     with (
       self._wakelocks(),
       self._disable_secure_windows(),
+      self._mute_audio(is_dry_run),
       self._restoring_device_config(),
     ):
       try:
@@ -791,6 +792,19 @@ class Runner:
     with contextlib.ExitStack() as stack:
       for platform in {self._platform, *self.platforms}:
         stack.enter_context(platform.disable_secure_windows())
+      yield
+
+  @contextlib.contextmanager
+  def _mute_audio(self, is_dry_run: bool = False) -> Iterator[None]:
+    if is_dry_run or not self._env.config.audio_muted:
+      yield
+      return
+    with contextlib.ExitStack() as stack:
+      for platform in self.platforms:
+        try:
+          stack.enter_context(platform.mute_audio())
+        except (NotImplementedError, plt.SubprocessError) as e:
+          self._env.handle_validation_warning(str(e))
       yield
 
   @contextlib.contextmanager
