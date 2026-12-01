@@ -117,13 +117,16 @@ class ChromeDriverFinder:
     raise RuntimeError("Cannot download chromedriver for remote browser yet")
 
   def _get_build_dir(self) -> pth.AnyPath:
-    if build_dir := helper.find_build_dir(
-      self.browser.app_path, self.host_platform
-    ):
+    if build_dir := self.browser.local_build_dir():
       return build_dir
     # Fallback if no args.gn found
     if self.browser.platform.is_android:
       # out/android/bin/chrome_apk.
+      if len(self.browser.app_path.parents) < 2:
+        raise DriverNotFoundError(
+          f"No local build directory for Android package "
+          f"{self.browser.app_path}"
+        )
       return self.browser.app_path.parents[1]
     # out/linux/chrome, out/win/chrome.exe, out/mac/Chrome.app, etc.
     return self.browser.app_path.parent

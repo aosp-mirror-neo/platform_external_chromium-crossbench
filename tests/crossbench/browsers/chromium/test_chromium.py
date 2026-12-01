@@ -15,11 +15,13 @@ import urllib3
 
 from crossbench import path as pth
 from crossbench.browsers.browser import Browser
+from crossbench.browsers.chrome.webdriver import ChromeWebDriverAndroid
 from crossbench.browsers.chromium.base import ChromiumBaseMixin
 from crossbench.browsers.chromium.driver_finder import (
   CftVersionData,
   CftVersionDataResult,
   ChromeDriverFinder,
+  DriverNotFoundError,
 )
 from crossbench.browsers.chromium.webdriver import (
   ChromeApkHelperPackageInfo,
@@ -31,6 +33,7 @@ from crossbench.browsers.chromium_based import helper
 from crossbench.browsers.chromium_based.webdriver import ChromiumBasedWebDriver
 from crossbench.browsers.settings import Settings
 from crossbench.browsers.viewport import Viewport
+from crossbench.helper.cwd import change_cwd
 from crossbench.plt.base import Platform
 from tests import test_helper
 from tests.crossbench import mock_browser
@@ -514,6 +517,7 @@ class ChromeDriverFinderTestCase(BaseCrossbenchTestCase):
     self.mock_browser.platform.is_win = False
     self.mock_browser.platform.host_platform = self.platform
     self.mock_browser.version.major = 120
+    self.mock_browser.local_build_dir.return_value = None
 
   def test_find_local_build_macos(self):
     self.mock_browser.platform.is_macos = True
@@ -567,6 +571,19 @@ class ChromeDriverFinderTestCase(BaseCrossbenchTestCase):
 
     found_driver = finder.find_local_build()
     self.assertEqual(str(found_driver), str(driver_path))
+
+  def test_find_local_build_android_package_name(self) -> None:
+    self.mock_browser.platform.is_android = True
+    self.mock_browser.app_path = pth.AnyPath("com.android.chrome")
+    self.mock_browser.path = self.mock_browser.app_path
+
+    finder = ChromeDriverFinder(self.mock_browser)
+
+    with self.assertRaisesRegex(
+      DriverNotFoundError,
+      "No local build directory for Android package com.android.chrome",
+    ):
+      finder.find_local_build()
 
 
 class ChromeDriverFinderLinuxArm64TestCase(BaseCrossbenchTestCase):
@@ -850,7 +867,10 @@ class ChromiumPathAndroidTest(BaseCrossbenchTestCase):
     mock_adb.serial_id = "mock-serial-id"
     mock_adb.build_version = 30
     mock_adb.build_description = "mock-build-description"
-    mock_adb.packages.return_value = ["org.chromium.chrome"]
+    mock_adb.packages.return_value = [
+      "org.chromium.chrome",
+      "com.android.chrome",
+    ]
     self._mock_adb: mock.MagicMock = mock_adb
 
     host_platform = LinuxMockPlatform()
@@ -889,11 +909,68 @@ class ChromiumPathAndroidTest(BaseCrossbenchTestCase):
 
   def test_android_driver_lookup(self):
     browser = self._create_android_browser("120.0.0.0")
+    self.assertEqual(
+      browser.local_build_dir(),
+      pth.LocalPath("/home/user/chromium/src/out/Android"),
+    )
+    self.assertTrue(browser.use_local_chromedriver())
     browser.validate_binary()
     driver_path = pth.AnyPath(
       "/home/user/chromium/src/out/Android/clang_x64/chromedriver"
     )
     self.assertEqual(str(browser.driver_path), str(driver_path))
+
+  def test_android_package_ignores_cwd_build_dir(self) -> None:
+    cwd_build_dir = pth.LocalPath("/b/swarming/w/ir/out/Release")
+    self.fs.create_file(cwd_build_dir / "args.gn")
+    self.fs.create_file(cwd_build_dir / "clang_x64/chromedriver", st_size=1000)
+
+    with change_cwd(cwd_build_dir):
+      browser = ChromeWebDriverAndroid(
+        "chrome-stable",
+        path=pth.AnyPath("com.android.chrome"),
+        settings=Settings(
+          platform=self.platform, browser_version="159.0.8154.33"
+        ),
+      )
+
+      self.assertIsNone(browser.local_build_dir())
+      self.assertFalse(browser.use_local_chromedriver())
+
+      downloaded_driver = pth.LocalPath("/tmp/cache/chromedriver-159")
+      with (
+        mock.patch.object(
+          ChromeDriverFinder, "download", return_value=downloaded_driver
+        ) as mock_download,
+        mock.patch.object(ChromeDriverFinder, "find_local_build") as mock_local,
+      ):
+        self.assertEqual(browser._find_driver(), downloaded_driver)
+        mock_download.assert_called_once_with()
+        mock_local.assert_not_called()
+
+  def test_android_package_download_failure_does_not_use_cwd_build_dir(
+    self,
+  ) -> None:
+    cwd_build_dir = pth.LocalPath("/b/swarming/w/ir/out/Release")
+    self.fs.create_file(cwd_build_dir / "args.gn")
+    self.fs.create_file(cwd_build_dir / "clang_x64/chromedriver", st_size=1000)
+
+    with change_cwd(cwd_build_dir):
+      browser = ChromeWebDriverAndroid(
+        "chrome-stable",
+        path=pth.AnyPath("com.android.chrome"),
+        settings=Settings(
+          platform=self.platform, browser_version="159.0.8154.33"
+        ),
+      )
+
+      with mock.patch.object(
+        ChromeDriverFinder,
+        "download",
+        side_effect=DriverNotFoundError("download failed"),
+      ):
+        with self.assertRaisesRegex(DriverNotFoundError, "download failed"):
+          browser._find_driver()
 
   def test_setup_window_maximized_legacy_uiautomator(self):
     browser = self._create_android_browser(

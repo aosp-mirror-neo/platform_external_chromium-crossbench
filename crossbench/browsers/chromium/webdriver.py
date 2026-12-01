@@ -193,6 +193,13 @@ class ChromiumWebDriverAndroid(ChromiumBasedWebDriver):
   ) -> tuple[pth.AnyPath, pth.AnyPath]:
     return path, path
 
+  @override
+  def local_build_dir(self) -> pth.LocalPath | None:
+    # self.app_path is an Android package name rather than a host filesystem
+    # path, so find_build_dir() would resolve it relative to CWD and match an
+    # unrelated Chromium build directory.
+    return None
+
   UNSUPPORTED_FLAGS: tuple[str, ...] = (
     "--disable-sync",
     "--window-size",
@@ -526,6 +533,10 @@ class LocalChromiumWebDriverAndroid(ChromiumWebDriverAndroid):
   @override
   def _lookup_android_package(self, path: pth.AnyPath) -> str:
     return self._package_info.package_name
+
+  @override
+  def local_build_dir(self) -> pth.LocalPath | None:
+    return super(ChromiumWebDriverAndroid, self).local_build_dir()
 
   # TODO: enable override again.
   # @override
