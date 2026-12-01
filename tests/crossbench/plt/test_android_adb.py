@@ -1610,6 +1610,11 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
       (102, 1, "com.android.settings/com.android.settings.Settings"),
       (103, 1, "com.google.android.keep/.Browse"),
       (104, 1, "com.google.android.setupwizard/.SetupWizardActivity"),
+      (
+        105,
+        1,
+        "com.google.android.desktop.setupwizard/.user.DesktopWelcomeActivity",
+      ),
       (1000001, 2, "com.google.android.apps.nexuslauncher/.Launcher"),
     )
     self.expect_sh("dumpsys activity --proto activities", result=proto_out)

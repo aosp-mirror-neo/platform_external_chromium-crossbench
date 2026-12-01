@@ -148,7 +148,11 @@ _FOUR_CORNER_EXIT_INTENT: Final[str] = (
   "com.android.setupwizard.FOUR_CORNER_EXIT"
 )
 _SETUP_WIZARD_PACKAGES: Final[frozenset[str]] = frozenset(
-  ("com.android.setupwizard", "com.google.android.setupwizard")
+  (
+    "com.android.setupwizard",
+    "com.google.android.setupwizard",
+    "com.google.android.desktop.setupwizard",
+  )
 )
 _DEFAULT_FULL_USER_ID: Final[str] = "10"
 _ACCOUNT_UTIL_PACKAGE: Final[str] = "com.google.android.tradefed.account"
