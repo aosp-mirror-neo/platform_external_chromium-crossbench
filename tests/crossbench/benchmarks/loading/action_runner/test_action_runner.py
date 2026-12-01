@@ -47,6 +47,7 @@ from crossbench.action_runner.virtual_device.touchscreen import (
 )
 from crossbench.benchmarks.loading.config.blocks import ActionBlock
 from crossbench.benchmarks.loading.input_source import InputSource
+from crossbench.benchmarks.loading.page.interactive import InteractivePage
 from crossbench.benchmarks.loading.point import Point
 from crossbench.browsers.settings import Settings
 from crossbench.exception import MultiException
@@ -56,6 +57,7 @@ from crossbench.probes.downloads import (
   FileWatchDownloadsProbeContext,
 )
 from crossbench.probes.dump_html import DumpHtmlProbe
+from crossbench.probes.dump_ui_tree import DumpUiTreeProbe
 from crossbench.probes.meminfo import MeminfoProbe
 from crossbench.probes.screenshot import ScreenshotProbe
 from crossbench.probes.shell import ShellProbe
@@ -275,6 +277,124 @@ class DefaultActionRunnerTestCase(ActionRunnerTestCase):
       self.browser.invoked_js[-1].script,
       "return document.children[0].outerHTML",
     )
+
+  def test_probe_action_dump_ui_tree(self) -> None:
+    self.set_up_with_probe(DumpUiTreeProbe())
+    self.platform.use_fs = True
+    action_block = ActionBlock(
+      actions=(
+        ProbeAction.create(probe="dump_ui_tree", kwargs={"suffix": "step"}),
+      )
+    )
+    with mock.patch.object(
+      self.platform, "dump_ui_tree", return_value="<hierarchy />"
+    ) as mock_dump_ui_tree:
+      self.action_runner.run_block(action_block)
+    mock_dump_ui_tree.assert_called_once_with(compressed=False)
+    result = self.probe_context.teardown()
+    self.assertEqual(result.file.read_text(encoding="utf-8"), "<hierarchy />")
+
+  def test_create_failure_artifacts_dump_ui_tree(self) -> None:
+    self.set_up_with_probe(DumpUiTreeProbe())
+    self.platform.use_fs = True
+    page = InteractivePage(
+      "test_page",
+      blocks=(
+        ActionBlock(actions=(ProbeAction.create(probe="dump_ui_tree"),)),
+      ),
+    )
+    self.mock_run.get_probe_context = mock.MagicMock(
+      side_effect=lambda cls: (
+        self.probe_context if cls is DumpUiTreeProbe else None
+      )
+    )
+    with (
+      self.action_runner.info_stack_annotate("playback_0"),
+      self.action_runner.info_stack_annotate("failure"),
+      mock.patch.object(
+        self.platform, "dump_ui_tree", return_value="<hierarchy />"
+      ) as mock_dump_ui_tree,
+    ):
+      page.create_failure_artifacts(cast(Run, self.mock_run), "failure")
+    mock_dump_ui_tree.assert_called_once_with(compressed=False)
+    self.mock_run.is_success = False
+    self.probe_context.stop()
+    mock_dump_ui_tree.assert_called_once()
+    result = self.probe_context.teardown()
+    self.assertEqual(len(result.file_list), 1)
+    self.assertEqual(result.file.name, "playback_0_failure_failure.xml")
+
+  def test_create_failure_artifacts_without_dump_ui_tree_probe(self) -> None:
+    self.set_up_with_probe(DumpHtmlProbe())
+    page = InteractivePage(
+      "test_page",
+      blocks=(ActionBlock(actions=(ProbeAction.create(probe="dump_html"),)),),
+    )
+    self.mock_run.get_probe_context = mock.MagicMock(return_value=None)
+    with mock.patch.object(self.platform, "dump_ui_tree") as mock_dump_ui_tree:
+      page.create_failure_artifacts(cast(Run, self.mock_run), "failure")
+    mock_dump_ui_tree.assert_not_called()
+
+  def test_create_failure_artifacts_dump_ui_tree_not_implemented_skipped(
+    self,
+  ) -> None:
+    self.set_up_with_probe(DumpUiTreeProbe())
+    page = InteractivePage(
+      "test_page",
+      blocks=(
+        ActionBlock(actions=(ProbeAction.create(probe="dump_ui_tree"),)),
+      ),
+    )
+    self.mock_run.get_probe_context = mock.MagicMock(
+      side_effect=lambda cls: (
+        self.probe_context if cls is DumpUiTreeProbe else None
+      )
+    )
+    with (
+      self.action_runner.info_stack_annotate("playback_0"),
+      self.action_runner.info_stack_annotate("failure"),
+      mock.patch.object(
+        self.platform,
+        "dump_ui_tree",
+        side_effect=NotImplementedError("unsupported"),
+      ) as mock_dump_ui_tree,
+      self.assertNoLogs(level="ERROR"),
+    ):
+      page.create_failure_artifacts(cast(Run, self.mock_run), "failure")
+    self.mock_run.is_success = False
+    self.probe_context.stop()
+    mock_dump_ui_tree.assert_called_once()
+
+  def test_create_failure_artifacts_dump_ui_tree_error_logged(self) -> None:
+    self.set_up_with_probe(DumpUiTreeProbe())
+    page = InteractivePage(
+      "test_page",
+      blocks=(
+        ActionBlock(actions=(ProbeAction.create(probe="dump_ui_tree"),)),
+      ),
+    )
+    self.mock_run.get_probe_context = mock.MagicMock(
+      side_effect=lambda cls: (
+        self.probe_context if cls is DumpUiTreeProbe else None
+      )
+    )
+    with (
+      self.action_runner.info_stack_annotate("playback_0"),
+      self.action_runner.info_stack_annotate("failure"),
+      mock.patch.object(
+        self.platform,
+        "dump_ui_tree",
+        side_effect=RuntimeError("uiautomator crash"),
+      ) as mock_dump_ui_tree,
+      self.assertLogs(level="ERROR") as logs,
+    ):
+      page.create_failure_artifacts(cast(Run, self.mock_run), "failure")
+    self.assertTrue(
+      any("Failed to dump UI tree on failure" in msg for msg in logs.output)
+    )
+    self.mock_run.is_success = False
+    self.probe_context.stop()
+    mock_dump_ui_tree.assert_called_once()
 
 
 class ActionRunnerInputTestCase(ActionRunnerTestCase):

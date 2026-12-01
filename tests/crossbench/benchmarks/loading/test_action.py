@@ -81,6 +81,7 @@ from crossbench.benchmarks.loading.input_source import InputSource
 from crossbench.benchmarks.loading.point import Point
 from crossbench.config import config_dir
 from crossbench.probes.dump_html import DumpHtmlProbe
+from crossbench.probes.dump_ui_tree import DumpUiTreeProbe
 from crossbench.probes.js import JSProbe
 from crossbench.probes.meminfo import MeminfoProbe
 from crossbench.probes.screenshot import ScreenshotProbe
@@ -1983,6 +1984,19 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
     self.assertEqual(action.TYPE, ActionType.DUMP_HTML)
     self.assertEqual(action.probe_cls, DumpHtmlProbe)
     self.assertFalse(action.kwargs)
+
+  def test_parse_probe_dump_ui_tree(self):
+    kwargs = {"suffix": "my_step"}
+    config_dict = {
+      "action": "probe",
+      "probe": "dump_ui_tree",
+      "kwargs": kwargs,
+    }
+    action = ProbeAction.parse(config_dict)
+    self.assertEqual(action.TYPE, ActionType.PROBE)
+    self.assertEqual(action.probe_cls, DumpUiTreeProbe)
+    self.assertDictEqual(dict(action.kwargs), kwargs)
+    action.validate()
 
   def test_parse_agent_default(self) -> None:
     config_dict: dict[str, object] = {

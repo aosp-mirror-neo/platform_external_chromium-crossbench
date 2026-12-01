@@ -1537,6 +1537,10 @@ class Platform(abc.ABC):
       f"'get_ui_element_rect' is not supported on {self.name}"
     )
 
+  def dump_ui_tree(self, compressed: bool = False) -> str:
+    del compressed
+    raise NotImplementedError(f"'dump_ui_tree' is not supported on {self.name}")
+
   @contextlib.contextmanager
   def low_power_mode(self) -> Iterator[None]:
     raise NotImplementedError("'low_power_mode' is only supported on Android")

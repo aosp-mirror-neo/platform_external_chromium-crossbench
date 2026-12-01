@@ -2268,6 +2268,40 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
       self.assertIn("PATH", os.environ)
       self.assertEqual(os.environ["PATH"], "")
 
+  def test_dump_ui_tree_default(self) -> None:
+    raw_xml = '<hierarchy rotation="0"><node text="Click me" /></hierarchy>'
+    mock_ad = mock.MagicMock()
+    mock_ad.ui.dump.return_value = raw_xml
+    mock_context = mock.MagicMock()
+    mock_context.__enter__.return_value = mock_ad
+    mock_context.__exit__.return_value = None
+
+    with mock.patch.object(
+      self.platform, "uiautomator_device", return_value=mock_context
+    ) as mock_uiautomator:
+      result = self.platform.dump_ui_tree()
+
+    mock_uiautomator.assert_called_once_with(root_device=False)
+    mock_ad.ui.dump.assert_called_once_with(compressed=False, pretty=False)
+    self.assertEqual(result, raw_xml)
+
+  def test_dump_ui_tree_compressed(self) -> None:
+    raw_xml = '<hierarchy rotation="0"><node text="Hi" /></hierarchy>'
+    mock_ad = mock.MagicMock()
+    mock_ad.ui.dump.return_value = raw_xml
+    mock_context = mock.MagicMock()
+    mock_context.__enter__.return_value = mock_ad
+    mock_context.__exit__.return_value = None
+
+    with mock.patch.object(
+      self.platform, "uiautomator_device", return_value=mock_context
+    ) as mock_uiautomator:
+      result = self.platform.dump_ui_tree(compressed=True)
+
+    mock_uiautomator.assert_called_once_with(root_device=False)
+    mock_ad.ui.dump.assert_called_once_with(compressed=True, pretty=False)
+    self.assertEqual(result, raw_xml)
+
   def test_root_usb_and_noop_when_already_root(self) -> None:
     self.expect_sh("id", result="uid=0(root) gid=0(root)")
     self.adb.root()

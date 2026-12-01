@@ -8,10 +8,12 @@ import logging
 from typing import TYPE_CHECKING, Final, Iterable, Iterator, override
 
 from crossbench.action_runner.action.dump_html import DumpHtmlAction
+from crossbench.action_runner.action.probe import ProbeAction
 from crossbench.benchmarks.loading.config.blocks import ActionBlock
 from crossbench.benchmarks.loading.page.base import Page
 from crossbench.benchmarks.loading.playback_controller import PlaybackController
 from crossbench.benchmarks.loading.tab_controller import TabController
+from crossbench.probes.dump_ui_tree import DumpUiTreeProbe
 from crossbench.runner.probe_context_lookup_error import ProbeContextLookupError
 
 if TYPE_CHECKING:
@@ -116,6 +118,19 @@ class InteractivePage(Page):
       pass
     except Exception as e:  # noqa: BLE001
       logging.error("Failed to dump HTML on failure: %s", e)
+
+    try:
+      action_runner.invoke_probe(
+        ProbeAction.create(
+          probe=DumpUiTreeProbe.NAME, kwargs={"suffix": message}
+        )
+      )
+    except ProbeContextLookupError:
+      pass
+    except NotImplementedError as e:
+      logging.debug("Skipping UI tree dump on failure: %s", e)
+    except Exception as e:  # noqa: BLE001
+      logging.error("Failed to dump UI tree on failure: %s", e)
 
   @contextlib.contextmanager
   def performance_mark_scope(self, run: Run, name: str) -> Iterator[None]:

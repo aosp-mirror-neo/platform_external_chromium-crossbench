@@ -2042,6 +2042,14 @@ class AndroidAdbPlatform(EvemuPlatformMixin, RemotePosixPlatform):
       )
 
   @override
+  def dump_ui_tree(self, compressed: bool = False) -> str:
+    with self.uiautomator_device(root_device=False) as ad:
+      # snippet_uiautomator 1.1.2 (latest release; still unfixed on upstream
+      # main) references xml.dom.minidom when pretty=True without importing it,
+      # so always pass pretty=False.
+      return ad.ui.dump(compressed=compressed, pretty=False)
+
+  @override
   def set_display_refresh_rate(
     self, refresh_rate: int, retry: int = 3
   ) -> DisplayRefreshRateResult:

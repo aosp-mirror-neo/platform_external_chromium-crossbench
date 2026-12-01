@@ -1,0 +1,21 @@
+// This is an example config to be used with the --probe-config switch.
+// The platform UI tree is dumped lazily only when a `dump_ui_tree` probe
+// action is executed or when a run fails.
+//
+// Example action in a page config:
+// {
+//   "action": "probe"
+//   "probe": "dump_ui_tree"
+//   "kwargs": {
+//     "suffix": "before_click"
+//     // (Optional) On Android, calls UiDevice.setCompressedLayoutHierarchy()
+//     // to omit views not important for accessibility (mutates live UiDevice
+//     // state until changed back).
+//     "compressed": false
+//   }
+// }
+{
+  "probes": {
+    "dump_ui_tree": {}
+  }
+}

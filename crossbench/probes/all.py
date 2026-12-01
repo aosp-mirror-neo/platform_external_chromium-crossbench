@@ -17,6 +17,7 @@ from crossbench.probes.downloads import DownloadsProbe
 from crossbench.probes.dtrace import DTraceProbe
 from crossbench.probes.dump_heap import DumpHeapProbe
 from crossbench.probes.dump_html import DumpHtmlProbe
+from crossbench.probes.dump_ui_tree import DumpUiTreeProbe
 from crossbench.probes.embedder import WebviewEmbedderProbe
 from crossbench.probes.etm import EtmProbe
 from crossbench.probes.frequency import FrequencyProbe
@@ -120,6 +121,7 @@ GENERAL_PURPOSE_PROBES: Final[tuple[type[Probe], ...]] = (
   DTraceProbe,
   DumpHeapProbe,
   DumpHtmlProbe,
+  DumpUiTreeProbe,
   WebviewEmbedderProbe,
   EtmProbe,
   FrequencyProbe,

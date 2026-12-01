@@ -29,6 +29,7 @@ from crossbench.probes.downloads import DownloadsProbe
 from crossbench.probes.dtrace import DTraceProbe
 from crossbench.probes.dump_heap import DumpHeapProbe
 from crossbench.probes.dump_html import DumpHtmlProbe
+from crossbench.probes.dump_ui_tree import DumpUiTreeProbe
 from crossbench.probes.embedder import WebviewEmbedderProbe
 from crossbench.probes.env_modifier import EnvModifier
 from crossbench.probes.etm import EtmProbe
@@ -112,6 +113,7 @@ class ProbeTestCase(CrossbenchConfigTestMixin, CrossbenchFakeFsTestCase):
     yield DownloadsProbe()
     yield DumpHtmlProbe()
     yield DumpHeapProbe()
+    yield DumpUiTreeProbe()
     yield FrequencyProbe.parse_dict({})
     yield PerfettoProbe(enabled_tags=["v8"])
     yield PerformanceEntriesProbe()
