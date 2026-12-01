@@ -737,6 +737,23 @@ class PerfettoProbeContextTestCase(
     trace_config.data_sources[0].config.target_buffer_name = "track_event"
     self._validate_browser(trace_config, WinMockPlatform())
 
+  def test_validate_chrome_triggers_on_windows_and_macos(self) -> None:
+    # Runs with a fake fs: the macOS mock platform can't create its POSIX
+    # paths on a Windows host otherwise.
+    probe = PerfettoProbe(
+      chrome_triggers=(
+        ChromeTriggerConfig(name="r1", histogram_name="A.B", min_value=1),
+      )
+    )
+    for platform in (MacOsMockPlatform(), WinMockPlatform()):
+      browser = mock.Mock(platform=platform)
+      browser.attributes.return_value = BrowserAttributes.CHROMIUM_BASED
+      with (
+        self.subTest(platform=type(platform).__name__),
+        self.assertRaisesRegex(ProbeIncompatibleBrowser, "chrome_triggers"),
+      ):
+        probe.validate_browser(mock.Mock(), browser)
+
   def test_desktop_context_chrome_triggers_records_run_anomalies(self) -> None:
     trace_config = trace_config_pb2.TraceConfig()
     trace_config.unique_session_name = "alice_ring_buffer"
@@ -1090,18 +1107,6 @@ class ChromeTriggersConfigTestCase(unittest.TestCase):
           ChromeTriggerConfig(name="r1", histogram_name="A.B", min_value=1),
         ),
       )
-
-    probe = PerfettoProbe(
-      chrome_triggers=(
-        ChromeTriggerConfig(name="r1", histogram_name="A.B", min_value=1),
-      )
-    )
-    for bad_platform in (MacOsMockPlatform(), WinMockPlatform()):
-      mock_browser = mock.Mock()
-      mock_browser.attributes.return_value = BrowserAttributes.CHROMIUM_BASED
-      mock_browser.platform = bad_platform
-      with self.assertRaises(ProbeIncompatibleBrowser):
-        probe.validate_browser(mock.Mock(), mock_browser)
 
   def test_session_salting_and_feature_encoding_roundtrip(self) -> None:
     triggers = (
