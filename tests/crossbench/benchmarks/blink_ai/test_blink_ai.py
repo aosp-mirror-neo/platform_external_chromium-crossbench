@@ -362,6 +362,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
       ),
     )
     for opt_in_story in (
+      "multimodal_multiturn",
       "mtp_summary",
       "mtp_flight",
       "mtp_emoji",

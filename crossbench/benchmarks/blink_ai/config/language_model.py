@@ -41,6 +41,7 @@ LANGUAGE_MODEL_API: Final[BlinkAIApiConfig] = BlinkAIApiConfig.create(
     BlinkAISubstoryConfig("multimodal_image"),
     BlinkAISubstoryConfig("multimodal_images"),
     BlinkAISubstoryConfig("multimodal_audio"),
+    BlinkAISubstoryConfig("multimodal_multiturn"),
     BlinkAISubstoryConfig("mtp_summary", features=_MTP_FEATURES),
     BlinkAISubstoryConfig("mtp_flight", features=_MTP_FEATURES),
     BlinkAISubstoryConfig("mtp_emoji", features=_MTP_FEATURES),
