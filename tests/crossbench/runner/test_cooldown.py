@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from crossbench import path as pth
+from crossbench.browsers.settings import Settings
 from crossbench.plt.thermal import ThermalStatus
 from crossbench.runner.cooldown import (
   CooldownConfig,
@@ -16,7 +17,9 @@ from crossbench.runner.cooldown import (
   OsThrottledGate,
   ThermalStatusGate,
 )
+from crossbench.runner.runner import Runner
 from tests import test_helper
+from tests.crossbench.mock_browser import MockChromeAndroidStable
 from tests.crossbench.mock_helper import (
   AndroidAdbMockPlatform,
   MockAdb,
@@ -139,7 +142,14 @@ class CooldownRunnerTestCase(BaseRunnerTestCase):
   def test_rejects_android_threshold_on_desktop(self) -> None:
     config = CooldownConfig.from_threshold(ThermalStatus.LIGHT)
     with self.assertRaisesRegex(ValueError, "Android"):
-      CooldownRunner(config).validate_platform(self.platform)
+      Runner(
+        self.out_dir / "invalid",
+        browsers=[self.mock_chrome_dev],
+        benchmark=self.benchmark,
+        platform=self.platform,
+        cooldown_config=config,
+        in_memory_result_db=True,
+      )
 
   def test_min_delay_and_os_throttled_recovery(self) -> None:
     runner = self.single_story_runner()
@@ -171,18 +181,33 @@ class CooldownRunnerTestCase(BaseRunnerTestCase):
 
   def test_android_thermal_status_threshold_wait(self) -> None:
     adb_platform = self._make_adb_platform()
-    runner = self.single_story_runner()
+    browser = MockChromeAndroidStable(
+      "adb:chrome", settings=Settings(platform=adb_platform)
+    )
     config = CooldownConfig.from_threshold(ThermalStatus.MODERATE)
-    cooldown_runner = CooldownRunner(config)
-    for status in (3, 1):
+    runner = Runner(
+      self.out_dir / "android",
+      browsers=[browser],
+      benchmark=self.benchmark,
+      platform=self.platform,
+      cooldown_config=config,
+      throw=True,
+      in_memory_result_db=True,
+    )
+    # Run 0: cooldown polls SEVERE -> LIGHT (< MODERATE), then passive monitor
+    # records start (LIGHT) + teardown (NONE).
+    # Run 1: cooldown polls NONE (< MODERATE), then passive monitor records
+    # start (NONE) + teardown (MODERATE).
+    for status in (3, 1, 1, 0, 0, 0, 2):
       adb_platform.expect_sh(
         "dumpsys",
         "thermalservice",
         result=f"HAL Ready: true\nThermal Status: {status}",
       )
     with mock.patch.object(adb_platform, "sleep") as sleep_mock:
-      cooldown_runner.wait(runner, adb_platform)
+      runner.run(is_dry_run=False)
     sleep_mock.assert_called_once_with(dt.timedelta(seconds=1))
+    self.assertTrue(runner.is_success)
 
   def test_android_thermal_status_unavailable_skips_with_warning(self) -> None:
     adb_platform = self._make_adb_platform()

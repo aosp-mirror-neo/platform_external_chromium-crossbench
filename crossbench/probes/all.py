@@ -88,10 +88,11 @@ NON_CONFIGURABLE_INTERNAL_PROBES: Final[InternalProbeTuple] = (
   SystemDetailsProbe,
   CrashdumpProbe,
   RepoStatusProbe,
+  ThermalMonitorProbe,
 )
 # Internal probes that are configurable by command line flags but always
 # installed.
-CONFIGURABLE_INTERNAL_PROBES: Final[InternalProbeTuple] = (ThermalMonitorProbe,)
+CONFIGURABLE_INTERNAL_PROBES: Final[InternalProbeTuple] = ()
 DEFAULT_INTERNAL_PROBES: Final[InternalProbeTuple] = (
   NON_CONFIGURABLE_INTERNAL_PROBES + CONFIGURABLE_INTERNAL_PROBES
 )

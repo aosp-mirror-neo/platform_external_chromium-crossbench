@@ -23,7 +23,6 @@ class TimingTestCase(unittest.TestCase):
     self.assertDictEqual(
       t.to_json(),
       {
-        "coolDownTime": 1.0,
         "runTimeout": 0.0,
         "timeoutUnit": 0.0,
         "unit": 1.0,
@@ -35,7 +34,6 @@ class TimingTestCase(unittest.TestCase):
     self.assertDictEqual(
       t.to_json(),
       {
-        "coolDownTime": 1.0,
         "runTimeout": 0.0,
         "timeoutUnit": 11.0,
         "unit": 10.0,
@@ -61,8 +59,6 @@ class TimingTestCase(unittest.TestCase):
     self.assertEqual(t.units(dt.timedelta(seconds=1)), 10)
 
   def test_invalid_params(self):
-    with self.assertRaisesRegex(ValueError, "Timing.cool_down_time"):
-      _ = Timing(cool_down_time=dt.timedelta(seconds=-1))
     with self.assertRaisesRegex(ValueError, "Timing.unit"):
       _ = Timing(unit=dt.timedelta(seconds=-1))
     with self.assertRaisesRegex(ValueError, "Timing.unit"):

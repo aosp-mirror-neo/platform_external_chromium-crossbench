@@ -28,6 +28,7 @@ from crossbench.probes import all as all_probes
 from crossbench.probes.internal.summary import ResultsSummaryProbe
 from crossbench.probes.probe import Probe, ProbeIncompatibleBrowser
 from crossbench.results_db.db import ResultsDB
+from crossbench.runner.cooldown import CooldownRunner
 from crossbench.runner.groups.browsers import BrowsersRunGroup
 from crossbench.runner.groups.cache_temperatures import (
   CacheTemperaturesRunGroup,
@@ -48,7 +49,7 @@ if TYPE_CHECKING:
   from crossbench.benchmarks.base import Benchmark
   from crossbench.browsers.browser import Browser
   from crossbench.plt.types import PlatformKey
-  from crossbench.probes.thermal_monitor import ThermalStatus
+  from crossbench.runner.cooldown import CooldownConfig
   from crossbench.runner.groups.base import RunGroup
   from crossbench.runner.timing import AnyTimeUnit
   from crossbench.stories.story import Story
@@ -63,7 +64,7 @@ class RunnerCliKwargs(TypedDict):
   thread_mode: ThreadMode
   throw: bool
   create_symlinks: bool
-  cool_down_threshold: ThermalStatus | None
+  cooldown_config: CooldownConfig
   step_by_step_mode: bool
   ignore_partial_failures: bool
   disabled_probes: Iterable[str]
@@ -313,7 +314,7 @@ class Runner:
       "thread_mode": args.thread_mode,
       "throw": args.throw,
       "create_symlinks": args.create_symlinks,
-      "cool_down_threshold": args.cool_down_threshold,
+      "cooldown_config": args.cool_down_config,
       "step_by_step_mode": args.step_by_step_mode,
       "ignore_partial_failures": args.ignore_partial_failures,
       "disabled_probes": args.no_probe,
@@ -336,7 +337,7 @@ class Runner:
       CacheTemperature.DEFAULT,
     ),
     timing: Timing = _DEFAULT_TIMING,
-    cool_down_threshold: ThermalStatus | None = None,
+    cooldown_config: CooldownConfig | None = None,
     thread_mode: ThreadMode = ThreadMode.NONE,
     throw: bool = False,
     create_symlinks: bool = True,
@@ -357,9 +358,12 @@ class Runner:
     self.out_dir.mkdir(parents=True)
     self._state: Final[RunnerStateMachine] = RunnerStateMachine(self)
     self._timing: Final[Timing] = timing
-    self._cool_down_threshold: Final[ThermalStatus | None] = cool_down_threshold
+    self._cooldown_runner: Final[CooldownRunner] = CooldownRunner(
+      cooldown_config
+    )
     self._browsers: Final[tuple[Browser, ...]] = tuple(browsers)
     self._validate_browser_labels()
+    self._validate_cooldown()
     self._benchmark: Final[Benchmark] = benchmark
     self._stories: Final[tuple[Story, ...]] = tuple(benchmark.stories)
     self._repetitions = NumberParser.positive_int(repetitions, "repetitions")
@@ -418,6 +422,10 @@ class Runner:
     browser_unique_names = [browser.unique_name for browser in self.browsers]
     ObjectParser.unique_sequence(browser_unique_names, "browser names")
 
+  def _validate_cooldown(self) -> None:
+    for browser in self.browsers:
+      self._cooldown_runner.validate_platform(browser.platform)
+
   def _prepare_probes(self, probe_list: Iterable[Probe]) -> None:
     assert len(self._probes) == 0
     assert len(self._default_probes) == 0
@@ -455,12 +463,6 @@ class Runner:
     for probe_cls in all_probes.NON_CONFIGURABLE_INTERNAL_PROBES:
       default_probe: Probe = probe_cls()
       self._attach_default_probe(default_probe)
-
-    thermal_monitor_probe = all_probes.ThermalMonitorProbe(
-      cool_down_time=self._timing.cool_down_time,
-      threshold=self._cool_down_threshold,
-    )
-    self._attach_default_probe(thermal_monitor_probe)
 
     # TODO: pass in the flag to the runner for a cleaner setup.
     if any(browser.driver_logging for browser in self.browsers):
@@ -536,6 +538,14 @@ class Runner:
   @property
   def timing(self) -> Timing:
     return self._timing
+
+  @property
+  def cooldown_config(self) -> CooldownConfig:
+    return self._cooldown_runner.config
+
+  @property
+  def cooldown_runner(self) -> CooldownRunner:
+    return self._cooldown_runner
 
   @property
   def cache_temperatures(self) -> tuple[CacheTemperature, ...]:

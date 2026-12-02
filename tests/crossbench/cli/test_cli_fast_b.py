@@ -41,6 +41,7 @@ from tests.crossbench.mock_helper import MockStory
 
 if TYPE_CHECKING:
   from crossbench.cli.parser import CBArgumentParser
+  from crossbench.runner.cooldown import CooldownConfig
 
 
 class FastCliTestCasePartB(BaseCliTestCase):
@@ -792,7 +793,7 @@ class FastCliTestCasePartB(BaseCliTestCase):
         f"--out-dir={self.out_dir / fast_flag}",
       )
       self.assertEqual(cli.args.splash_screen, SplashScreen.NONE)
-      self.assertEqual(cli.args.cool_down_time, dt.timedelta(0))
+      self.assertEqual(cli.args.cool_down_config.min_delay, dt.timedelta(0))
       subcommand = cli.last_subcommand
       assert isinstance(subcommand, BenchmarkSubcommand)
       self.assertEqual(
@@ -876,7 +877,7 @@ class FastCliTestCasePartB(BaseCliTestCase):
         )
         self.assertEqual(len(mock_input.call_args_list), 1)
         self.assertIn("Press enter to continue...", mock_input.call_args[0][0])
-      self.assertEqual(cli.args.cool_down_time, dt.timedelta(0))
+      self.assertEqual(cli.args.cool_down_config.min_delay, dt.timedelta(0))
       self.assertEqual(cli.args.start_delay, dt.timedelta.max)
       self.assertEqual(cli.args.stop_delay, dt.timedelta(0))
 
@@ -899,7 +900,7 @@ class FastCliTestCasePartB(BaseCliTestCase):
         self.assertIn(
           "Press enter to continue...", mock_input.call_args_list[1].args[0]
         )
-      self.assertEqual(cli.args.cool_down_time, dt.timedelta(0))
+      self.assertEqual(cli.args.cool_down_config.min_delay, dt.timedelta(0))
       self.assertEqual(cli.args.start_delay, dt.timedelta.max)
       self.assertEqual(cli.args.stop_delay, dt.timedelta.max)
 
@@ -981,10 +982,10 @@ class FastCliTestCasePartB(BaseCliTestCase):
       return value
 
   def test_fast_explicit_override(self):
-    value: dt.timedelta = self._test_fast_mode_explicit_override(
-      ["--fast", "--cool-down=123ms"], "cool_down_time"
+    value: CooldownConfig = self._test_fast_mode_explicit_override(
+      ["--fast", "--cool-down=123ms"], "cool_down_config"
     )
-    self.assertEqual(value, dt.timedelta(milliseconds=123))
+    self.assertEqual(value.min_delay, dt.timedelta(milliseconds=123))
 
   def test_fast_splash_screen_override(self):
     value: SplashScreen = self._test_fast_mode_explicit_override(

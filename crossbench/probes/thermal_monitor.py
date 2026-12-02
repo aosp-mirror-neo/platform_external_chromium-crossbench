@@ -2,24 +2,18 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-import datetime as dt
 import json
 import logging
-from typing import TYPE_CHECKING, ClassVar, Final, Iterable, override
+from typing import TYPE_CHECKING, ClassVar, Iterable, override
 
-from crossbench.cli.ui import ui
-from crossbench.helper.wait import WaitRange
 from crossbench.plt.thermal import ThermalStatus
 from crossbench.probes.internal.base import (
   InternalJsonResultProbe,
   InternalJsonResultProbeContext,
 )
-from crossbench.probes.probe import ProbeIncompatibleBrowser
 from crossbench.probes.results import EmptyProbeResult, LocalProbeResult
 
 if TYPE_CHECKING:
-  from crossbench.browsers.browser import Browser
-  from crossbench.env.runner_env import RunnerEnv
   from crossbench.probes.probe_context import ProbeContext
   from crossbench.probes.results import ProbeResult, ProbeResultDict
   from crossbench.runner.actions import Actions
@@ -30,52 +24,19 @@ if TYPE_CHECKING:
   from crossbench.runner.run import Run
   from crossbench.types import Json
 
-COOLDOWN_WAIT_RANGE: Final = WaitRange(
-  min=dt.timedelta(seconds=1), timeout=dt.timedelta(minutes=5)
-)
-
 
 class ThermalMonitorProbe(InternalJsonResultProbe):
-  """
-  Internal probe to monitor device thermal status.
-  """
+  """Internal probe to passively monitor device thermal status."""
 
   NAME: ClassVar = "cb.thermal_monitor"
-
-  def __init__(
-    self,
-    cool_down_time: dt.timedelta = dt.timedelta(),
-    threshold: ThermalStatus | None = None,
-  ) -> None:
-    super().__init__()
-    self._threshold: Final[ThermalStatus | None] = threshold
-    self._cool_down_time: Final[dt.timedelta] = cool_down_time
-    if threshold is not None and threshold <= 0:
-      raise ValueError("Threshold must be positive")
 
   @property
   @override
   def result_path_name(self) -> str:
     return "cb.thermal_monitor.json"
 
-  @property
-  def threshold(self) -> ThermalStatus | None:
-    return self._threshold
-
-  @property
-  def cool_down_time(self) -> dt.timedelta:
-    return self._cool_down_time
-
   def to_json(self, actions: Actions) -> Json:
     raise NotImplementedError("Should not be called, data comes from context")
-
-  @override
-  def validate_browser(self, env: RunnerEnv, browser: Browser) -> None:
-    super().validate_browser(env, browser)
-    if self.threshold is not None and not browser.platform.is_android:
-      raise ProbeIncompatibleBrowser(
-        self, browser, "Thermal thresholds only supported on android"
-      )
 
   @override
   def merge_repetitions(self, group: RepetitionsRunGroup) -> ProbeResult:
@@ -154,27 +115,6 @@ class ThermalMonitorProbe(InternalJsonResultProbe):
 class ThermalMonitorProbeContext(
   InternalJsonResultProbeContext[ThermalMonitorProbe]
 ):
-  def __init__(self, probe: ThermalMonitorProbe, run: Run) -> None:
-    super().__init__(probe, run)
-
-  @property
-  def probe(self) -> ThermalMonitorProbe:
-    return self._probe
-
-  def setup(self) -> None:
-    cool_down_time = self.probe.cool_down_time
-    if cool_down_time:
-      with ui.countdown(cool_down_time, msg="Cooling down"):
-        self.run.runner.wait(cool_down_time, absolute_time=True)
-
-    if not self.browser_platform.is_thermal_throttled():
-      return
-    logging.info("COOLDOWN")
-    for _ in COOLDOWN_WAIT_RANGE.wait_with_backoff():
-      if not self.browser_platform.is_thermal_throttled():
-        break
-      logging.info("COOLDOWN: still hot, waiting some more")
-
   @override
   def to_json(self, actions: Actions) -> Json:
     del actions
@@ -186,45 +126,19 @@ class AndroidThermalMonitorProbeContext(ThermalMonitorProbeContext):
     super().__init__(probe, run)
     self._max_observed_status: ThermalStatus = ThermalStatus.UNAVAILABLE
 
-  def _get_thermal_status(self) -> ThermalStatus:
-    return self.browser_platform.thermal_status()
-
-  def _wait_if_necessary(self, probe_threshold: ThermalStatus) -> None:
-    current_status = self._get_thermal_status()
-    if current_status < probe_threshold:
-      return
-
-    logging.info("Thermal throttling status too high: %s", current_status.name)
-    logging.info("COOLDOWN")
-    try:
-      for _ in COOLDOWN_WAIT_RANGE.wait_with_backoff():
-        current_status = self._get_thermal_status()
-        logging.debug("Thermal status: %s", current_status.name)
-        if current_status < probe_threshold:
-          logging.info("COOLDOWN: complete")
-          break
-    except TimeoutError:
-      logging.error(
-        "COOLDOWN: device is still too hot after waiting for %s",
-        COOLDOWN_WAIT_RANGE.timeout,
-      )
+  def _record_thermal_status(self, phase: str) -> None:
+    current_status = self.browser_platform.thermal_status()
+    self._max_observed_status = max(self._max_observed_status, current_status)
+    logging.debug("Thermal throttling %s run: %s", phase, current_status.name)
 
   @override
-  def setup(self) -> None:
-    if self.probe.threshold is not None:
-      self._wait_if_necessary(self.probe.threshold)
-    else:
-      super().setup()
-
-    current_status = self._get_thermal_status()
-    self._max_observed_status = max(self._max_observed_status, current_status)
-    logging.debug("Thermal throttling before run: %s", current_status.name)
+  def start(self) -> None:
+    super().start()
+    self._record_thermal_status("before")
 
   @override
   def teardown(self) -> ProbeResult:
-    current_status = self._get_thermal_status()
-    self._max_observed_status = max(self._max_observed_status, current_status)
-    logging.debug("Thermal throttling after run: %s", current_status.name)
+    self._record_thermal_status("after")
     # TODO(crbug.com/374737038): After crbug.com/374737038 is done, raise an
     # exception here if max status was at threshold or higher. This will
     # register the run as a failure to process it correctly later.

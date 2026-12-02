@@ -20,6 +20,8 @@ from crossbench.cli.config.probe_list import ProbeListConfig
 from crossbench.cli.parser import CBArgumentParser
 from crossbench.cli.subcommand.benchmark import BenchmarkSubcommand
 from crossbench.device_config import RequiredDeviceConfigMode
+from crossbench.plt.thermal import ThermalStatus
+from crossbench.runner.cooldown import OsThrottledGate, ThermalStatusGate
 from crossbench.runner.runner import CacheTemperature, Runner, ThreadMode
 from tests import test_helper
 from tests.crossbench import mock_browser
@@ -43,43 +45,65 @@ class BenchmarkFlagsParserTestCase(BaseCliTestCase):
 
   def test_cool_down_default(self) -> None:
     args = self.parse_args()
-    self.assertEqual(args.cool_down_time, LoadingBenchmark.DEFAULT_COOL_DOWN)
-    self.assertIsNone(args.cool_down_threshold)
+    self.assertIsNone(args.cool_down_config)
 
   def test_no_cool_down(self) -> None:
     args = self.parse_args("--no-cool-down")
-    self.assertEqual(args.cool_down_time, dt.timedelta(0))
+    self.assertEqual(args.cool_down_config.min_delay, dt.timedelta(0))
 
   def test_cool_down_time_aliases(self) -> None:
     for flag in (
+      "--cool-down-config=5s",
+      "--cooldown-config=5s",
       "--cool-down-time=5s",
       "--cool-down=5s",
       "--cooldown-time=5s",
       "--cooldown=5s",
     ):
       args = self.parse_args(flag)
-      self.assertEqual(args.cool_down_time, dt.timedelta(seconds=5))
+      self.assertEqual(args.cool_down_config.min_delay, dt.timedelta(seconds=5))
 
   def test_cool_down_threshold(self) -> None:
     for flag in (
       "--cool-down-threshold=moderate",
       "--cooldown-threshold=moderate",
+      "--cool-down=moderate",
+      "--cool-down-config=moderate",
     ):
       args = self.parse_args(flag)
-      self.assertEqual(args.cool_down_threshold.name.lower(), "moderate")
+      self.assertEqual(
+        args.cool_down_config.gates,
+        (ThermalStatusGate(threshold=ThermalStatus.MODERATE),),
+      )
+
+  def test_cool_down_inline_config(self) -> None:
+    args = self.parse_args('--cool-down-config={"min_delay":"7s"}')
+    self.assertEqual(args.cool_down_config.min_delay, dt.timedelta(seconds=7))
 
   def test_cool_down_mutually_exclusive(self) -> None:
-    for flag in ("--cool-down=5s", "--cool-down-threshold=moderate"):
+    for flag in (
+      "--cool-down=5s",
+      "--cool-down-time=5s",
+      "--cool-down-threshold=moderate",
+      "--cool-down-config=5s",
+    ):
       with self.assertRaisesRegex(
         argparse.ArgumentError, "--cool-down|--no-cool-down"
       ):
         self.parse_args(flag, "--no-cool-down")
+    with self.assertRaisesRegex(argparse.ArgumentError, "--cool-down-time"):
+      self.parse_args("--cool-down-time=5s", "--cool-down-threshold=moderate")
+    with self.assertRaisesRegex(argparse.ArgumentError, "--cool-down-config"):
+      self.parse_args("--cool-down-config=5s", "--cool-down-time=5s")
 
   def test_cool_down_invalid(self) -> None:
     for flag in (
       "--cool-down=invalid",
       "--cool-down-time=-1s",
+      "--cool-down-time=moderate",
       "--cool-down-threshold=invalid",
+      "--cool-down-threshold=5s",
+      "--cool-down-threshold=none",
     ):
       with self.assertRaises(argparse.ArgumentError):
         self.parse_args(flag)
@@ -772,21 +796,57 @@ class BenchmarkFlagsCliTestCase(BaseCliTestCase):
   def test_cool_down_default(self) -> None:
     cli, runner = self._run_loading()
     self.assertEqual(
-      cli.args.cool_down_time, LoadingBenchmark.DEFAULT_COOL_DOWN
+      cli.args.cool_down_config.min_delay, LoadingBenchmark.DEFAULT_COOL_DOWN
     )
+    self.assertEqual(cli.args.cool_down_config.gates, (OsThrottledGate(),))
     self.assertEqual(
-      runner.timing.cool_down_time, LoadingBenchmark.DEFAULT_COOL_DOWN
+      runner.cooldown_config.min_delay, LoadingBenchmark.DEFAULT_COOL_DOWN
     )
+
+  def test_cool_down_from_config_and_cli_override(self) -> None:
+    config_path = self.create_file(
+      "global_cooldown.config.hjson",
+      hjson.dumps({"cooldown": {"min_delay": "9s"}}),
+    )
+    _, runner = self._run_loading(
+      f"--config={config_path}", f"--out-dir={self.out_dir / 'cfg'}"
+    )
+    self.assertEqual(runner.cooldown_config.min_delay, dt.timedelta(seconds=9))
+
+    _, override_runner = self._run_loading(
+      f"--config={config_path}",
+      "--no-cool-down",
+      f"--out-dir={self.out_dir / 'override'}",
+    )
+    self.assertEqual(override_runner.cooldown_config.min_delay, dt.timedelta(0))
+
+    _, fast_runner = self._run_loading(
+      f"--config={config_path}",
+      "--fast",
+      f"--out-dir={self.out_dir / 'fast'}",
+    )
+    self.assertEqual(fast_runner.cooldown_config.min_delay, dt.timedelta(0))
+
+    empty_config_path = self.create_file(
+      "empty_cooldown.config.hjson",
+      hjson.dumps({"cooldown": {}}),
+    )
+    _, empty_runner = self._run_loading(
+      f"--config={empty_config_path}", f"--out-dir={self.out_dir / 'empty'}"
+    )
+    self.assertEqual(empty_runner.cooldown_config.min_delay, dt.timedelta(0))
 
   def test_no_cool_down(self) -> None:
     cli, runner = self._run_loading("--no-cool-down")
-    self.assertEqual(cli.args.cool_down_time, dt.timedelta(0))
-    self.assertEqual(runner.timing.cool_down_time, dt.timedelta(0))
+    self.assertEqual(cli.args.cool_down_config.min_delay, dt.timedelta(0))
+    self.assertEqual(runner.cooldown_config.min_delay, dt.timedelta(0))
 
   def test_cool_down_time(self) -> None:
     cli, runner = self._run_loading("--cool-down-time=5s")
-    self.assertEqual(cli.args.cool_down_time, dt.timedelta(seconds=5))
-    self.assertEqual(runner.timing.cool_down_time, dt.timedelta(seconds=5))
+    self.assertEqual(
+      cli.args.cool_down_config.min_delay, dt.timedelta(seconds=5)
+    )
+    self.assertEqual(runner.cooldown_config.min_delay, dt.timedelta(seconds=5))
 
   def test_cool_down_mutually_exclusive(self) -> None:
     with self.assertRaisesRegex(
@@ -1092,9 +1152,9 @@ class BenchmarkFlagsCliTestCase(BaseCliTestCase):
   def test_fast_mode(self) -> None:
     cli, runner = self._run_loading("--fast")
     self.assertEqual(cli.args.fast, "warn")
-    self.assertEqual(cli.args.cool_down_time, dt.timedelta(0))
+    self.assertEqual(cli.args.cool_down_config.min_delay, dt.timedelta(0))
     self.assertEqual(cli.args.splash_screen, SplashScreen.NONE)
-    self.assertEqual(runner.timing.cool_down_time, dt.timedelta(0))
+    self.assertEqual(runner.cooldown_config.min_delay, dt.timedelta(0))
 
   def test_fast_mode_strict(self) -> None:
     cli, _ = self._run_loading("--fast=strict")

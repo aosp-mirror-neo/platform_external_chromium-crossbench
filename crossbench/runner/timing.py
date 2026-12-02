@@ -17,7 +17,6 @@ type AnyTimeUnit = float | int | dt.timedelta
 
 @dataclasses.dataclass(frozen=True)
 class Timing:
-  cool_down_time: dt.timedelta = dt.timedelta(seconds=1)
   # General purpose time unit.
   unit: dt.timedelta = dt.timedelta(seconds=1)
   # Used for upper bound / timeout limits independently.
@@ -32,10 +31,6 @@ class Timing:
   stop_delay: dt.timedelta = dt.timedelta()
 
   def __post_init__(self) -> None:
-    if self.cool_down_time.total_seconds() < 0:
-      raise ValueError(
-        f"Timing.cool_down_time must be >= 0, but got: {self.cool_down_time}"
-      )
     if self.unit.total_seconds() <= 0:
       raise ValueError(f"Timing.unit must be > 0, but got {self.unit}")
     if self.timeout_unit:
@@ -124,7 +119,6 @@ class Timing:
 
   def to_json(self) -> dict[str, float]:
     return {
-      "coolDownTime": self.cool_down_time.total_seconds(),
       "unit": self.unit.total_seconds(),
       "timeoutUnit": self.timeout_unit.total_seconds(),
       "runTimeout": self.run_timeout.total_seconds(),

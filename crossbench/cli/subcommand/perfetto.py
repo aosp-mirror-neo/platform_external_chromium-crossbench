@@ -27,8 +27,8 @@ from crossbench.probes.perfetto_info import (
   CategoryDescription,
   PerfettoInfoProbe,
 )
+from crossbench.runner.cooldown import CooldownConfig
 from crossbench.runner.runner import Runner
-from crossbench.runner.timing import Timing
 from crossbench.stories.story import Story
 
 if TYPE_CHECKING:
@@ -192,7 +192,7 @@ class PerfettoBaseSubcommand(abc.ABC):
         benchmark=benchmark,
         probes=(perfetto_info_probe,),
         env_validation_mode=ValidationMode.SKIP,
-        timing=Timing(cool_down_time=dt.timedelta(seconds=0)),
+        cooldown_config=CooldownConfig.from_delay(dt.timedelta(seconds=0)),
         create_symlinks=False,
         throw=True,
       )

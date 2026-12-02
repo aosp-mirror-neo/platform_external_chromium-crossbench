@@ -43,7 +43,7 @@ from crossbench.parse import (
 from crossbench.probes.all import PROBE_LOOKUP
 from crossbench.probes.debugger import DebuggerProbe
 from crossbench.probes.internal.errors import ErrorsProbe
-from crossbench.probes.thermal_monitor import ThermalStatus
+from crossbench.runner.cooldown import CooldownConfig
 from crossbench.runner.run_annotation import RunAnnotation
 from crossbench.runner.runner import Runner
 from crossbench.runner.timing import Timing
@@ -126,7 +126,7 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
     if not has_fast:
       return
     overrides: dict[str, object] = {
-      "cool_down_time": dt.timedelta(),
+      "cool_down_config": CooldownConfig.from_delay(dt.timedelta()),
       "splash_screen": SplashScreen.NONE,
     }
     overrides.update(self._benchmark_cls.fast_mode_default_overrides())
@@ -574,9 +574,34 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
     timing_group = parser.add_argument_group("Time & Timeout Options")
     cooldown_group = timing_group.add_mutually_exclusive_group()
     cooldown_group.add_argument(
+      "--cool-down-config",
+      "--cooldown-config",
+      "--cool-down",
+      "--cooldown",
+      dest="cool_down_config",
+      type=CooldownConfig.parse,
+      default=None,
+      help=(
+        "Configure pre-run cooldown via duration (e.g. '5s', 'input'), "
+        "Android thermal threshold ('light', 'moderate', ...), inline HJSON, "
+        f"or config file path. Duration format: {DurationParser.help()}"
+      ),
+    )
+    cooldown_group.add_argument(
+      "--cool-down-time",
+      "--cooldown-time",
+      dest="cool_down_config",
+      type=CooldownConfig.from_delay,
+      help=(
+        "Wait between repetitions for a fixed amount of time. "
+        f"Format: {DurationParser.help()}"
+      ),
+    )
+    cooldown_group.add_argument(
       "--cool-down-threshold",
       "--cooldown-threshold",
-      type=ThermalStatus.parse,
+      dest="cool_down_config",
+      type=CooldownConfig.from_threshold,
       help=(
         "Pause execution when the device reaches this thermal status. "
         "Execution resumes once the status drops below the threshold. "
@@ -584,22 +609,10 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
       ),
     )
     cooldown_group.add_argument(
-      "--cool-down-time",
-      "--cool-down",
-      "--cooldown-time",
-      "--cooldown",
-      type=DurationParser.duration_or_user_input,
-      default=self._benchmark_cls.DEFAULT_COOL_DOWN,
-      help=(
-        "Wait between repetitions for a fixed amount of time. "
-        f"Format: {DurationParser.help()}"
-      ),
-    )
-    cooldown_group.add_argument(
       "--no-cool-down",
       action="store_const",
-      dest="cool_down_time",
-      const=dt.timedelta(seconds=0),
+      dest="cool_down_config",
+      const=CooldownConfig.from_delay(dt.timedelta(seconds=0)),
       help=(
         "Disable cool-down between runs (might cause CPU throttling), "
         "equivalent to --cool-down=0."
@@ -819,6 +832,7 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
       self._process_env_config_args(args)
       self._process_network_config_args(args)
       self._process_probe_config_args(args)
+    self._process_cooldown_config_args(args)
 
   def _process_config_arg(self, args: CBNamespace) -> None:
     if args.env_config:
@@ -878,9 +892,20 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
       )
     self._process_browser_config_args(args)
 
+    if "cooldown" in config_data:
+      if args.cool_down_config is None:
+        args.cool_down_config = CooldownConfig.parse(config_data["cooldown"])
+      found_any_config = True
+
     if not found_any_config:
       raise argparse.ArgumentTypeError(
         f"--config: config file has no config properties {config_file}"
+      )
+
+  def _process_cooldown_config_args(self, args: CBNamespace) -> None:
+    if args.cool_down_config is None:
+      args.cool_down_config = CooldownConfig.from_delay(
+        self._benchmark_cls.DEFAULT_COOL_DOWN
       )
 
   def _process_env_config_args(self, args: CBNamespace) -> None:
@@ -1043,7 +1068,6 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
   def _get_timing(self, args: CBNamespace) -> Timing:
     timeout_unit: dt.timedelta = args.timeout_unit or args.time_unit
     return Timing(
-      args.cool_down_time,
       args.time_unit,
       timeout_unit,
       args.run_timeout,

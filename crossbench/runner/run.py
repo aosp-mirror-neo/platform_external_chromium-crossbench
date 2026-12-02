@@ -379,10 +379,19 @@ class Run(ResultOrigin):
     a pre-run checklist."""
     self._story.validate_env(env, self)
 
+  def _run_cooldown(self) -> None:
+    with (
+      self._exceptions.capture("cooldown"),
+      self.durations.measure("cooldown"),
+    ):
+      self.runner.cooldown_runner.wait(self.runner, self.browser_platform)
+
   def setup(self, is_dry_run: bool) -> None:
     self._state.transition(State.INITIAL, to=State.SETUP)
     self._setup_dirs()
     with change_cwd(self._out_dir), self.exception_info(*self.info_stack):
+      if not is_dry_run:
+        self._run_cooldown()
       self._probe_context_manager.setup(self.probes, is_dry_run)
     self._log_setup()
 
