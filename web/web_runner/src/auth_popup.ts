@@ -219,6 +219,44 @@ function buildProbeAuthErrorNodes(
   ];
 }
 
+/**
+ * Grows the popup window when rendered content overflows the viewport (for
+ * example under high browser zoom or when a 403 error card is shown), capped
+ * to the available screen size.
+ */
+function fitPopupToContent(): void {
+  if (typeof window.resizeBy !== 'function' || window.innerHeight <= 0 ||
+      window.innerWidth <= 0) {
+    return;
+  }
+  const docEl = document.documentElement;
+  const extraHeight = Math.ceil(docEl.scrollHeight - window.innerHeight);
+  const extraWidth = Math.ceil(docEl.scrollWidth - window.innerWidth);
+  if (extraHeight <= 0 && extraWidth <= 0) {
+    return;
+  }
+  // `scrollHeight` and `innerHeight` are in CSS pixels whereas `resizeBy`
+  // takes screen pixels. `outerWidth / innerWidth` reflects browser zoom.
+  const zoom = window.outerWidth > 0 ?
+      Math.min(3, Math.max(1, window.outerWidth / window.innerWidth)) :
+      1;
+  const deltaW = extraWidth > 0 ? Math.ceil(extraWidth * zoom) + 16 : 0;
+  const deltaH = extraHeight > 0 ? Math.ceil(extraHeight * zoom) + 16 : 0;
+  const availW = window.screen?.availWidth || Infinity;
+  const availH = window.screen?.availHeight || Infinity;
+  const maxDeltaW = Number.isFinite(availW) ?
+      Math.max(0, availW - window.outerWidth - 20) :
+      deltaW;
+  const maxDeltaH = Number.isFinite(availH) ?
+      Math.max(0, availH - window.outerHeight - 20) :
+      deltaH;
+  try {
+    window.resizeBy(Math.min(deltaW, maxDeltaW), Math.min(deltaH, maxDeltaH));
+  } catch {
+    // Ignore environments that disallow popup resizing.
+  }
+}
+
 function initAuthPopupPage(): void {
   const params = new URLSearchParams(window.location.search);
   const clientId = params.get('client_id') || DEFAULT_OAUTH_CLIENT_ID;
@@ -241,6 +279,8 @@ function initAuthPopupPage(): void {
   applyInitialCopy(
       {heading, statusText, accessNote, btnSignin},
       {isRenew, email, context, probeBucket: probe?.bucket ?? ''});
+  fitPopupToContent();
+  window.addEventListener('load', fitPopupToContent);
 
   // Retries after a 403 probe switch to an account/consent prompt even if the
   // popup originally opened as a silent renewal for a hinted account.
@@ -289,6 +329,7 @@ function initAuthPopupPage(): void {
     setVisible(statusText, true);
     statusText.textContent =
         'Sign-in incomplete. Click the button below to try again.';
+    fitPopupToContent();
   };
 
   const showProbeAuthError = (err: GcsError, accountEmail: string) => {
@@ -307,6 +348,7 @@ function initAuthPopupPage(): void {
         'Try another Google account';
     setVisible(btnSignin, true);
     btnSignin.disabled = false;
+    fitPopupToContent();
     btnSignin.focus();
   };
 

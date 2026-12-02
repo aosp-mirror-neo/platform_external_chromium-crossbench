@@ -349,8 +349,8 @@ export function signInWithGooglePopup(options?: {
     if (probeUrl.startsWith('gs://')) {
       params.set('probe_url', probeUrl);
     }
-    const width = 460;
-    const height = 420;
+    const width = 560;
+    const height = 600;
     const left = Math.max(
         0,
         Math.round(

@@ -421,6 +421,115 @@ describe('auth popup page', () => {
            .toBe(true);
      });
 
+  it('grows the popup window on zoom overflow, caps to screen bounds, and ' +
+         're-fits on a 403 error card',
+     async () => {
+       const stubGeometry = (dims: {
+         innerWidth: number; outerWidth: number; innerHeight: number;
+         outerHeight: number;
+         scrollWidth: number;
+         scrollHeight: number;
+         availWidth: number;
+         availHeight: number;
+       }) => {
+         const resizeBy = vi.fn();
+         Object.defineProperty(window, 'resizeBy', {
+           value: resizeBy,
+           configurable: true,
+           writable: true,
+         });
+         for (const key
+                  of ['innerWidth', 'outerWidth', 'innerHeight',
+                      'outerHeight'] as const) {
+           Object.defineProperty(window, key, {
+             value: dims[key],
+             configurable: true,
+           });
+         }
+         Object.defineProperty(document.documentElement, 'scrollWidth', {
+           value: dims.scrollWidth,
+           configurable: true,
+         });
+         Object.defineProperty(document.documentElement, 'scrollHeight', {
+           value: dims.scrollHeight,
+           configurable: true,
+         });
+         Object.defineProperty(window, 'screen', {
+           value: {
+             availWidth: dims.availWidth,
+             availHeight: dims.availHeight,
+           },
+           configurable: true,
+         });
+         return resizeBy;
+       };
+
+       // Initial load under 1.25x zoom: 80 CSS px * 1.25 + 16px = 116px.
+       const resizeZoom = stubGeometry({
+         innerWidth: 448,
+         outerWidth: 560,
+         innerHeight: 400,
+         outerHeight: 500,
+         scrollWidth: 448,
+         scrollHeight: 480,
+         availWidth: 1440,
+         availHeight: 900,
+       });
+       await openPopup('?context=wpr');
+       expect(resizeZoom).toHaveBeenCalledWith(0, 116);
+
+       // Small screen clamps height growth to availHeight - outerHeight - 20.
+       loadAuthHtmlBody();
+       const resizeClamped = stubGeometry({
+         innerWidth: 560,
+         outerWidth: 560,
+         innerHeight: 400,
+         outerHeight: 560,
+         scrollWidth: 560,
+         scrollHeight: 700,
+         availWidth: 1024,
+         availHeight: 620,
+       });
+       await openPopup('?context=wpr');
+       expect(resizeClamped).toHaveBeenCalledWith(0, 40);
+
+       // No initial overflow, then a 403 error card overflows and triggers
+       // resizeBy.
+       loadAuthHtmlBody();
+       const harness = installPopupOAuthHarness();
+       vi.spyOn(globalThis, 'fetch')
+           .mockResolvedValueOnce(new Response(
+               JSON.stringify({
+                 error: {
+                   code: 403,
+                   message: 'wrong@personal.com does not have access.',
+                 },
+               }),
+               {status: 403}));
+       const resize403 = stubGeometry({
+         innerWidth: 560,
+         outerWidth: 560,
+         innerHeight: 533,
+         outerHeight: 600,
+         scrollWidth: 560,
+         scrollHeight: 533,
+         availWidth: 1440,
+         availHeight: 900,
+       });
+       await openPopup(`?context=wpr&probe_url=${
+           encodeURIComponent(
+               `gs://${PARTNER_LOADLINE_BUCKET}/archive.wprgo`)}`);
+       expect(resize403).not.toHaveBeenCalled();
+
+       Object.defineProperty(document.documentElement, 'scrollHeight', {
+         value: 593,
+         configurable: true,
+       });
+       await harness.triggerToken({access_token: 'bad-tok', expires_in: 3600});
+       // 60 CSS px overflow * 1.0 zoom + 16px buffer = 76px.
+       expect(resize403).toHaveBeenCalledWith(0, 76);
+     });
+
   it('fails loudly when an element it needs was renamed', async () => {
     for (const id
              of ['status-text', 'access-note', 'error-text', 'loading-spinner',

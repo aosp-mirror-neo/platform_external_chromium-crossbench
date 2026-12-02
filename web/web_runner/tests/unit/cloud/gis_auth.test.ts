@@ -238,23 +238,26 @@ describe('GIS Persistent Auth', () => {
        vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
 
        const openedUrls: string[] = [];
+       const openedFeatures: string[] = [];
        const sender = new FakeBroadcastChannel('crossbench_gis_auth_v1');
-       const openSpy = vi.spyOn(window, 'open').mockImplementation((url) => {
-         openedUrls.push(String(url));
-         queueMicrotask(() => {
-           sender.postMessage({
-             type: 'GIS_AUTH_SUCCESS',
-             session: {
-               accessToken: 'tok',
-               tokenType: 'Bearer',
-               expiresAt: Date.now() + 3600_000,
-               scope: GCS_READONLY_SCOPE,
-               email: 'user@example.com',
-             },
+       const openSpy =
+           vi.spyOn(window, 'open').mockImplementation((url, _name, feat) => {
+             openedUrls.push(String(url));
+             openedFeatures.push(String(feat ?? ''));
+             queueMicrotask(() => {
+               sender.postMessage({
+                 type: 'GIS_AUTH_SUCCESS',
+                 session: {
+                   accessToken: 'tok',
+                   tokenType: 'Bearer',
+                   expiresAt: Date.now() + 3600_000,
+                   scope: GCS_READONLY_SCOPE,
+                   email: 'user@example.com',
+                 },
+               });
+             });
+             return {} as Window;
            });
-         });
-         return {} as Window;
-       });
 
        try {
          await signInWithGooglePopup({
@@ -277,6 +280,8 @@ describe('GIS Persistent Auth', () => {
        expect(wprParams.get('probe_url'))
            .toBe('gs://chrome-partner-loadline/archive.wprgo');
        expect(wprParams.get('scope')).toBe(GCS_READONLY_SCOPE);
+       expect(openedFeatures[0]).toContain('width=560');
+       expect(openedFeatures[0]).toContain('height=600');
 
        const uploadParams =
            new URL(openedUrls[1], 'https://example.com').searchParams;
