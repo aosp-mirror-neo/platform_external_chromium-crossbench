@@ -1,0 +1,233 @@
+# Copyright 2026 The Chromium Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import argparse
+import datetime as dt
+import unittest
+from unittest import mock
+
+from crossbench import path as pth
+from crossbench.plt.thermal import ThermalStatus
+from crossbench.runner.cooldown import (
+  CooldownConfig,
+  CooldownGate,
+  CooldownRunner,
+  OsThrottledGate,
+  ThermalStatusGate,
+)
+from tests import test_helper
+from tests.crossbench.mock_helper import (
+  AndroidAdbMockPlatform,
+  MockAdb,
+)
+from tests.crossbench.runner.helper import BaseRunnerTestCase
+
+
+class CooldownConfigTestCase(unittest.TestCase):
+  def test_default(self) -> None:
+    config = CooldownConfig.default()
+    self.assertEqual(config.min_delay, dt.timedelta())
+    self.assertEqual(config.timeout, dt.timedelta(minutes=5))
+    self.assertEqual(config.poll_interval, dt.timedelta(seconds=1))
+    self.assertEqual(config.gates, (OsThrottledGate(),))
+
+  def test_parse_str_duration_and_input(self) -> None:
+    config = CooldownConfig.parse("5s")
+    self.assertEqual(config.min_delay, dt.timedelta(seconds=5))
+    self.assertEqual(config.gates, (OsThrottledGate(),))
+
+    numeric_config = CooldownConfig.parse("3")
+    self.assertEqual(numeric_config.min_delay, dt.timedelta(seconds=3))
+    self.assertEqual(numeric_config.gates, (OsThrottledGate(),))
+
+    input_config = CooldownConfig.parse("input")
+    self.assertEqual(input_config.min_delay, dt.timedelta.max)
+
+  def test_parse_str_thermal_status(self) -> None:
+    config = CooldownConfig.parse("moderate")
+    self.assertEqual(config.min_delay, dt.timedelta())
+    self.assertEqual(
+      config.gates, (ThermalStatusGate(threshold=ThermalStatus.MODERATE),)
+    )
+
+    long_config = CooldownConfig.parse("THERMAL_STATUS_LIGHT")
+    self.assertEqual(
+      long_config.gates, (ThermalStatusGate(threshold=ThermalStatus.LIGHT),)
+    )
+
+  def test_parse_gates_polymorphic(self) -> None:
+    self.assertEqual(CooldownGate.parse("os_throttled"), OsThrottledGate())
+    self.assertEqual(
+      CooldownGate.parse({"type": "os_throttled"}), OsThrottledGate()
+    )
+    self.assertEqual(
+      CooldownGate.parse({"gate": "thermal_status", "threshold": "light"}),
+      ThermalStatusGate(threshold=ThermalStatus.LIGHT),
+    )
+    self.assertEqual(
+      ThermalStatusGate.parse("moderate"),
+      ThermalStatusGate(threshold=ThermalStatus.MODERATE),
+    )
+    self.assertEqual(
+      ThermalStatusGate.parse({"threshold": "severe"}),
+      ThermalStatusGate(threshold=ThermalStatus.SEVERE),
+    )
+
+  def test_parse_dict_and_wrapper(self) -> None:
+    config = CooldownConfig.parse(
+      {
+        "cooldown": {
+          "min_delay": "2s",
+          "timeout": "3m",
+          "poll_interval": "500ms",
+          "gates": [
+            {"type": "thermal_status", "threshold": "severe"},
+          ],
+        }
+      }
+    )
+    self.assertEqual(config.min_delay, dt.timedelta(seconds=2))
+    self.assertEqual(config.timeout, dt.timedelta(minutes=3))
+    self.assertEqual(config.poll_interval, dt.timedelta(milliseconds=500))
+    self.assertEqual(
+      config.gates, (ThermalStatusGate(threshold=ThermalStatus.SEVERE),)
+    )
+
+  def test_parse_inline_hjson(self) -> None:
+    config = CooldownConfig.parse('{min_delay: "4s", gates: []}')
+    self.assertEqual(config.min_delay, dt.timedelta(seconds=4))
+    self.assertEqual(config.gates, ())
+
+  def test_parse_doc_config(self) -> None:
+    doc_path = pth.ROOT_DIR / "config/doc/cooldown.config.hjson"
+    config = CooldownConfig.parse(doc_path)
+    self.assertEqual(config, CooldownConfig.default())
+
+  def test_invalid_configs(self) -> None:
+    with self.assertRaises(argparse.ArgumentTypeError):
+      CooldownConfig.parse("")
+    with self.assertRaises(argparse.ArgumentTypeError):
+      CooldownConfig.parse("none")
+    with self.assertRaises(argparse.ArgumentTypeError):
+      CooldownConfig.parse({"poll_interval": "10s", "timeout": "5s"})
+    with self.assertRaises(argparse.ArgumentTypeError):
+      CooldownGate.parse("")
+    with self.assertRaises(argparse.ArgumentTypeError):
+      CooldownGate.parse("unknown_gate")
+    with self.assertRaises(argparse.ArgumentTypeError):
+      CooldownGate.parse("thermal_status")
+    with self.assertRaises(argparse.ArgumentTypeError):
+      CooldownGate.parse({"type": "thermal_status"})
+    with self.assertRaises(argparse.ArgumentTypeError):
+      ThermalStatusGate.parse({"type": "os_throttled", "threshold": "light"})
+    with self.assertRaises(argparse.ArgumentTypeError):
+      OsThrottledGate.parse("os_throttled")
+
+
+class CooldownRunnerTestCase(BaseRunnerTestCase):
+  def _make_adb_platform(self) -> AndroidAdbMockPlatform:
+    self.fs.create_file("/usr/bin/adb", contents="adb")
+    self.platform.expect_sh(
+      "/usr/bin/adb",
+      "devices",
+      "-l",
+      result="List of devices attached\n123 device usb:0 product:a model:b",
+    )
+    return AndroidAdbMockPlatform(self.platform, adb=MockAdb(self.platform))
+
+  def test_rejects_android_threshold_on_desktop(self) -> None:
+    config = CooldownConfig.from_threshold(ThermalStatus.LIGHT)
+    with self.assertRaisesRegex(ValueError, "Android"):
+      CooldownRunner(config).validate_platform(self.platform)
+
+  def test_min_delay_and_os_throttled_recovery(self) -> None:
+    runner = self.single_story_runner()
+    config = CooldownConfig(
+      min_delay=dt.timedelta(seconds=2),
+      poll_interval=dt.timedelta(seconds=1),
+      timeout=dt.timedelta(seconds=10),
+      gates=(OsThrottledGate(),),
+    )
+    cooldown_runner = CooldownRunner(config)
+    with (
+      mock.patch.object(
+        self.platform,
+        "is_thermal_throttled",
+        side_effect=[True, True, False],
+      ) as throttled_mock,
+      mock.patch.object(self.platform, "sleep") as sleep_mock,
+    ):
+      cooldown_runner.wait(runner, self.platform)
+    self.assertEqual(throttled_mock.call_count, 3)
+    self.assertEqual(
+      [call.args[0] for call in sleep_mock.call_args_list],
+      [
+        dt.timedelta(seconds=2),
+        dt.timedelta(seconds=1),
+        dt.timedelta(seconds=1),
+      ],
+    )
+
+  def test_android_thermal_status_threshold_wait(self) -> None:
+    adb_platform = self._make_adb_platform()
+    runner = self.single_story_runner()
+    config = CooldownConfig.from_threshold(ThermalStatus.MODERATE)
+    cooldown_runner = CooldownRunner(config)
+    for status in (3, 1):
+      adb_platform.expect_sh(
+        "dumpsys",
+        "thermalservice",
+        result=f"HAL Ready: true\nThermal Status: {status}",
+      )
+    with mock.patch.object(adb_platform, "sleep") as sleep_mock:
+      cooldown_runner.wait(runner, adb_platform)
+    sleep_mock.assert_called_once_with(dt.timedelta(seconds=1))
+
+  def test_android_thermal_status_unavailable_skips_with_warning(self) -> None:
+    adb_platform = self._make_adb_platform()
+    runner = self.single_story_runner()
+    config = CooldownConfig.from_threshold(ThermalStatus.MODERATE)
+    adb_platform.expect_sh("dumpsys", "thermalservice", result="unavailable")
+    with (
+      mock.patch.object(adb_platform, "sleep") as sleep_mock,
+      self.assertLogs(level="WARNING") as logs,
+    ):
+      CooldownRunner(config).wait(runner, adb_platform)
+    sleep_mock.assert_not_called()
+    self.assertTrue(any("unavailable" in msg for msg in logs.output))
+
+  def test_clamps_sleep_to_remaining_time_and_checks_at_deadline(self) -> None:
+    runner = self.single_story_runner()
+    config = CooldownConfig(
+      poll_interval=dt.timedelta(seconds=3),
+      timeout=dt.timedelta(seconds=5),
+      gates=(OsThrottledGate(),),
+    )
+    now = 0.0
+    sleeps: list[dt.timedelta] = []
+
+    def fake_sleep(delta: dt.timedelta) -> None:
+      nonlocal now
+      sleeps.append(delta)
+      now += delta.total_seconds()
+
+    with (
+      mock.patch(
+        "crossbench.runner.cooldown.cooldown.time.monotonic",
+        side_effect=lambda: now,
+      ),
+      mock.patch.object(
+        self.platform,
+        "is_thermal_throttled",
+        side_effect=[True, True, False],
+      ) as throttled_mock,
+      mock.patch.object(self.platform, "sleep", side_effect=fake_sleep),
+    ):
+      CooldownRunner(config).wait(runner, self.platform)
+    self.assertEqual(throttled_mock.call_count, 3)
+    self.assertEqual(sleeps, [dt.timedelta(seconds=3), dt.timedelta(seconds=2)])
+
+
+if __name__ == "__main__":
+  test_helper.run_pytest(__file__)

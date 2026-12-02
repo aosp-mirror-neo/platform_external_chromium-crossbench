@@ -1,0 +1,18 @@
+{
+  // See crossbench/runner/cooldown/config.py for more details
+  "cooldown": {
+    "min_delay": "0s"
+    "timeout": "5m"
+    "poll_interval": "1s"
+    "gates": [
+      // Wait while platform.is_thermal_throttled() reports throttling.
+      "os_throttled"
+
+      // Android-only thermalservice threshold example:
+      // {
+      //   "type": "thermal_status"
+      //   "threshold": "moderate"
+      // }
+    ]
+  }
+}

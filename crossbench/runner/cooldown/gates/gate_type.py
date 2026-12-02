@@ -1,0 +1,19 @@
+# Copyright 2026 The Chromium Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import enum
+
+from crossbench.config import ConfigEnum
+
+
+@enum.unique
+class CooldownGateType(ConfigEnum):
+  OS_THROTTLED = (
+    "os_throttled",
+    "Wait while platform.is_thermal_throttled() reports throttling.",
+  )
+  THERMAL_STATUS = (
+    "thermal_status",
+    "Wait until Android thermalservice status drops below threshold.",
+  )
