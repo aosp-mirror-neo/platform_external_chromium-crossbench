@@ -111,6 +111,7 @@ class BrowserConfig(ConfigObject):
   env: EnvConfig | None = None
 
   cache_dir: pth.AnyPath | None = None
+  profile_seed: pth.LocalPath | None = None
   clear_cache: bool | None = None
   extensions: tuple[ExtensionConfig, ...] = ()
   apk: ApkConfig | None = None
@@ -549,6 +550,12 @@ class BrowserConfig(ConfigObject):
       type=PathParser.optional_any_path,
       default=None,
     )
+    parser.add_argument(
+      "profile_seed",
+      type=PathParser.dir_path,
+      default=None,
+    )
+    parser.set_mutually_exclusive("cache_dir", "profile_seed")
     parser.add_argument(
       "clear_cache",
       aliases=(

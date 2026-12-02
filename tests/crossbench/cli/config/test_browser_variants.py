@@ -1993,6 +1993,98 @@ class TestBrowserVariantsConfig(BaseConfigTestCase):
     self.assertEqual(str(browser.settings.cache_dir), "foo/bar/cache")
     self.assertTrue(browser.settings.clear_cache_dir)
 
+  def test_profile_seed(self) -> None:
+    self.fs.create_dir("/cli/seed")
+    self.fs.create_dir("/cfg/seed")
+    cli_seed = pth.LocalPath("/cli/seed")
+    seed_cfg: Mapping[str, object] = {"profile_seed": "/cfg/seed"}
+
+    def parsed_seed(
+      browser_cfg: Mapping[str, object] | None = None,
+      args: argparse.Namespace | None = None,
+      name: str = "chrome-release",
+    ) -> pth.LocalPath | None:
+      cfg: dict[str, object] = {"path": "chrome-stable", **(browser_cfg or {})}
+      variants = BrowserVariantsConfigDict(
+        {"browsers": {name: cfg}}, args=args or self.mock_args()
+      )
+      return variants.variants[0].settings.profile_seed
+
+    cli_args = self.mock_args(profile_seed=cli_seed)
+    self.assertEqual(parsed_seed(args=cli_args), cli_seed.absolute())
+    self.assertEqual(
+      parsed_seed(seed_cfg), pth.LocalPath("/cfg/seed").absolute()
+    )
+
+    keep_args = self.mock_args(clear_browser_cache_dir=False)
+    for cfg, args, pattern in (
+      ({**seed_cfg, "cache_dir": "/c"}, None, "mutually exclusive"),
+      ({"cache_dir": "/c"}, cli_args, "cache_dir or --user-data-dir"),
+      ({**seed_cfg, "flags": ["--user-data-dir=/x"]}, None, "--user-data-dir"),
+      ({**seed_cfg, "clear_cache": False}, None, "--keep-browser-cache"),
+      (seed_cfg, keep_args, "--keep-browser-cache"),
+    ):
+      with self.assertRaisesRegex(ConfigError, pattern):
+        parsed_seed(cfg, args)
+
+    pth.LocalPath(Safari.default_path(self.platform)).mkdir(
+      parents=True, exist_ok=True
+    )
+    with (
+      self.assertRaisesRegex(ConfigError, "Chromium-based"),
+      self._patch_get_browser_cls(mock_browser.MockSafari),
+    ):
+      parsed_seed({**seed_cfg, "path": "safari"}, name="safari")
+
+    remote_platform = mock.MagicMock(spec=plt.Platform, is_remote=True)
+    with (
+      self.assertRaisesRegex(ConfigError, "local platforms"),
+      mock.patch.object(
+        BaseBrowserVariantsConfig,
+        "_get_browser_platform",
+        return_value=remote_platform,
+      ),
+    ):
+      parsed_seed(args=cli_args)
+
+  def test_profile_seed_relative_and_home_paths(self) -> None:
+    work_dir = pth.LocalPath("/work")
+    cfg_dir = work_dir / "configs"
+    self.fs.create_dir(cfg_dir / "cfg_seed")
+    self.fs.create_dir(work_dir / "cli_seed")
+    home_seed = self.platform.local_path(self.platform.home()) / "home_seed"
+    self.fs.create_dir(home_seed)
+    cfg_path = cfg_dir / "browser.config.hjson"
+    cfg_data = {
+      "browsers": {
+        "rel": {"path": "chrome-stable", "profile_seed": "./cfg_seed"},
+        "home": {"path": "chrome-stable", "profile_seed": "~/home_seed"},
+      }
+    }
+    self.fs.create_file(cfg_path, contents=hjson.dumps(cfg_data))
+    cli_cfg_path = cfg_dir / "cli_browser.config.hjson"
+    cli_cfg_data = {"browsers": {"chrome": {"path": "chrome-stable"}}}
+    self.fs.create_file(cli_cfg_path, contents=hjson.dumps(cli_cfg_data))
+    with change_cwd(work_dir):
+      cfg_variants = BrowserVariantsConfigDict()
+      cfg_variants.parse_config_path(cfg_path, self.mock_args())
+      self.assertEqual(
+        [v.settings.profile_seed for v in cfg_variants.variants],
+        [
+          (cfg_dir / "cfg_seed").absolute(),
+          home_seed.absolute(),
+        ],
+      )
+      cli_args = self.mock_args(
+        browser_config=cli_cfg_path,
+        profile_seed=pth.LocalPath("./cli_seed"),
+      )
+      cli_variants = BrowserVariantsConfigDict.parse_args(cli_args)
+      self.assertEqual(
+        [v.settings.profile_seed for v in cli_variants.variants],
+        [(work_dir / "cli_seed").absolute()],
+      )
+
 
 if __name__ == "__main__":
   test_helper.run_pytest(__file__)

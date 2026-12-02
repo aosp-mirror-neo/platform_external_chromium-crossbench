@@ -202,6 +202,81 @@ class LocalChromeWebDriverAndroidTestCase(BaseCrossbenchTestCase):
 
       self.assertEqual(browser.profile_data_dir, custom_dir)
 
+  def _create_seed_test_browser(
+    self, profile_seed: pth.LocalPath, flags: dict[str, str] | None = None
+  ) -> ChromiumWebDriver:
+    build_dir = pathlib.Path("/home/testuser/chrome/src/out/release")
+    path = build_dir / mock_browser.MockChromium.mock_app_binary()
+    if not self.fs.exists(path):
+      self.fs.create_file(path, st_size=1000)
+      self.fs.create_file(build_dir / "args.gn")
+    return ChromiumWebDriver(
+      "local",
+      path=path,
+      settings=Settings(
+        platform=self.platform,
+        profile_seed=profile_seed,
+        flags=flags,
+        browser_version=mock_browser.MockChromium.VERSION,
+      ),
+    )
+
+  def test_profile_seed_setup_and_teardown(self) -> None:
+    seed_dir = pth.LocalPath("/tmp/golden-profile-seed")
+    seed_prefs = seed_dir / "Default" / "Preferences"
+    self.fs.create_file(seed_prefs, contents='{"seed": true}')
+    self.fs.create_symlink(seed_dir / "Default" / "link", "target")
+    locks = ("SingletonLock", "SingletonCookie", "SingletonSocket")
+    for lock in locks:
+      self.fs.create_symlink(seed_dir / lock, "host-1234")
+    browser = self._create_seed_test_browser(seed_dir)
+    browser.setup()
+    copied_dir = browser.cache_dir
+    assert copied_dir is not None and copied_dir != seed_dir
+    for lock in locks:
+      copied_lock = self.platform.local_path(copied_dir / lock)
+      self.assertFalse(copied_lock.exists() or copied_lock.is_symlink())
+      self.assertTrue((seed_dir / lock).is_symlink())
+    self.assertTrue(
+      self.platform.local_path(copied_dir / "Default" / "link").is_symlink()
+    )
+    copied_prefs = pth.LocalPath(copied_dir / "Default" / "Preferences")
+    self.assertEqual(copied_prefs.read_text(), '{"seed": true}')
+    copied_prefs.write_text('{"mutated": true}')
+    self.assertEqual(seed_prefs.read_text(), '{"seed": true}')
+    browser.teardown()
+    self.assertFalse(self.platform.exists(copied_dir))
+    self.assertIsNone(browser.cache_dir)
+    # Second session gets a fresh, unmutated copy of the golden seed.
+    browser.setup()
+    assert browser.cache_dir is not None and browser.cache_dir != copied_dir
+    self.assertEqual(
+      self.platform.cat(browser.cache_dir / "Default" / "Preferences"),
+      '{"seed": true}',
+    )
+    browser.teardown()
+
+  def test_profile_seed_errors_and_cleanup(self) -> None:
+    seed_dir = pth.LocalPath("/tmp/golden-profile-seed")
+    self.fs.create_dir(seed_dir)
+    browser = self._create_seed_test_browser(seed_dir)
+    for err in (OSError("copy failed"), KeyboardInterrupt()):
+      temp_dir = pth.AnyPath(f"/tmp/chromium_seed_{type(err).__name__}")
+      self.fs.create_dir(temp_dir)
+      with (
+        mock.patch.object(self.platform, "mkdtemp", return_value=temp_dir),
+        mock.patch.object(self.platform, "copy_dir", side_effect=err),
+        self.assertRaises(type(err)),
+      ):
+        browser.setup()
+      self.assertFalse(self.platform.exists(temp_dir))
+      self.assertIsNone(browser.cache_dir)
+    browser.flags["--user-data-dir"] = "/tmp/other"
+    with self.assertRaisesRegex(ValueError, "Conflicting profile_seed"):
+      browser.setup()
+    with self.assertRaises(FileNotFoundError):
+      self._create_seed_test_browser(pth.LocalPath("/tmp/missing-seed")).setup()
+
 
 class MockChromiumBasedWebDriver(ChromiumBaseMixin, ChromiumBasedWebDriver):
   platform: mock.MagicMock

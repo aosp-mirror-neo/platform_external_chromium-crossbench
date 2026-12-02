@@ -8,7 +8,7 @@ import functools
 import logging
 import os
 import shutil
-from typing import TYPE_CHECKING, Iterable, override
+from typing import TYPE_CHECKING, Iterable, Sequence, override
 
 if TYPE_CHECKING:
   from crossbench.action_runner.input_events import InputEvent
@@ -257,6 +257,29 @@ class WinPlatform(Platform):
     except Exception as e:  # noqa: BLE001
       logging.debug("Failed to extract binary tool version: %s", e)
     raise ValueError(f"Could not extract version for {app_or_bin}")
+
+  @override
+  def copy_dir(
+    self,
+    from_path: pth.AnyPathLike,
+    to_path: pth.AnyPathLike,
+    *,
+    symlinks: bool = False,
+    ignore_patterns: Sequence[str] = (),
+    ignore_dangling_symlinks: bool = False,
+    dirs_exist_ok: bool = False,
+  ) -> pth.AnyPath:
+    """Windows does not support symlinking without admin support.
+    Copy symlink targets on Windows even when `symlinks=True`."""
+    del symlinks
+    return super().copy_dir(
+      from_path,
+      to_path,
+      symlinks=False,
+      ignore_patterns=ignore_patterns,
+      ignore_dangling_symlinks=ignore_dangling_symlinks,
+      dirs_exist_ok=dirs_exist_ok,
+    )
 
   @override
   def symlink_or_copy(

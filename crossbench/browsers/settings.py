@@ -30,6 +30,7 @@ class Settings:
     js_flags: FlagsData | None = None,
     cache_dir: pth.AnyPath | None = None,
     clear_cache_dir: bool = True,
+    profile_seed: pth.LocalPath | None = None,
     network: Network | None = None,
     driver_path: pth.AnyPath | None = None,
     viewport: Viewport | None = None,
@@ -49,7 +50,20 @@ class Settings:
     self._js_flags: Final[Flags] = self._extract_js_flags(self._flags, js_flags)
     self._cache_dir: Final[pth.AnyPath | None] = cache_dir
     self._clear_cache_dir: Final[bool] = clear_cache_dir
+    self._profile_seed: Final[pth.LocalPath | None] = profile_seed
     self._platform: Final[plt.Platform] = platform or plt.PLATFORM
+    if profile_seed:
+      if cache_dir or "--user-data-dir" in self._flags:
+        raise ValueError(
+          "Cannot specify profile_seed with cache_dir or --user-data-dir."
+        )
+      if not clear_cache_dir:
+        raise ValueError(
+          "Cannot use profile_seed with clear_cache_dir=False "
+          "(--keep-browser-cache); use cache_dir instead."
+        )
+      if self._platform.is_remote:
+        raise ValueError("profile_seed is only supported on local platforms.")
     self._driver_path: Final[pth.AnyPath | None] = driver_path
     self._network: Final[Network] = network or LiveNetwork()
     self._viewport: Viewport = viewport or Viewport.DEFAULT
@@ -114,6 +128,10 @@ class Settings:
   @property
   def clear_cache_dir(self) -> bool:
     return self._clear_cache_dir
+
+  @property
+  def profile_seed(self) -> pth.LocalPath | None:
+    return self._profile_seed
 
   @property
   def driver_path(self) -> pth.AnyPath | None:

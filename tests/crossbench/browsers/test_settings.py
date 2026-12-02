@@ -3,6 +3,7 @@
 # found in the LICENSE file.
 
 import unittest
+from unittest import mock
 
 from crossbench import path as pth
 from crossbench import plt
@@ -23,6 +24,7 @@ class SettingsTestCase(unittest.TestCase):
     self.assertEqual(settings.js_flags, Flags())
     self.assertIsNone(settings.cache_dir)
     self.assertTrue(settings.clear_cache_dir)
+    self.assertIsNone(settings.profile_seed)
     self.assertEqual(settings.viewport, Viewport.DEFAULT)
     self.assertIsNone(settings.driver_path)
     self.assertEqual(settings.splash_screen, SplashScreen.DEFAULT)
@@ -114,6 +116,22 @@ class SettingsTestCase(unittest.TestCase):
     with self.assertRaises(ValueError) as cm:
       _ = Settings(flags, js_flags=Flags({"--js-two": "js-2"}))
     self.assertIn("js-flags", str(cm.exception))
+
+  def test_profile_seed(self) -> None:
+    seed_dir = pth.LocalPath("seed")
+    settings = Settings(profile_seed=seed_dir)
+    self.assertEqual(settings.profile_seed, seed_dir)
+    with self.assertRaisesRegex(ValueError, "cache_dir or --user-data-dir"):
+      _ = Settings(cache_dir=pth.LocalPath("cache"), profile_seed=seed_dir)
+    with self.assertRaisesRegex(ValueError, "cache_dir or --user-data-dir"):
+      _ = Settings(
+        flags={"--user-data-dir": "/tmp/other"}, profile_seed=seed_dir
+      )
+    with self.assertRaisesRegex(ValueError, "clear_cache_dir=False"):
+      _ = Settings(profile_seed=seed_dir, clear_cache_dir=False)
+    remote_platform = mock.MagicMock(spec=plt.Platform, is_remote=True)
+    with self.assertRaisesRegex(ValueError, "local platforms"):
+      _ = Settings(platform=remote_platform, profile_seed=seed_dir)
 
 
 if __name__ == "__main__":

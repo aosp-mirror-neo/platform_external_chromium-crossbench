@@ -379,12 +379,22 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
       help="Clear user data at the beginning of the test "
       "(Android-only, be careful using it).",
     )
-    browser_group.add_argument(
+    cache_dir_group = browser_group.add_mutually_exclusive_group()
+    cache_dir_group.add_argument(
       "--browser-cache-dir",
       "--browser-cache",
       "--user-data-dir",
       type=PathParser.any_path,
       help="Set an explicit browser cache dir",
+    )
+    cache_dir_group.add_argument(
+      "--profile-seed",
+      type=PathParser.dir_path,
+      help=(
+        "Copy an existing local Chromium user data dir (containing Default/ "
+        "and Local State) into a fresh temporary user data dir before each "
+        "session. Note: copying warms the OS page cache."
+      ),
     )
 
     browser_group.add_argument(

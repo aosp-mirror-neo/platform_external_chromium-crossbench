@@ -132,6 +132,7 @@ class CrossbenchMockArgsMixin:
       http_request_timeout=kwargs.pop("", dt.timedelta()),
       cache_dir=pathlib.Path("test_cache_dir"),
       browser_cache_dir=kwargs.pop("browser_cache_dir", None),
+      profile_seed=kwargs.pop("profile_seed", None),
       clear_browser_cache_dir=kwargs.pop("clear_browser_cache_dir", None),
       enable_features=kwargs.pop("enable_features", None),
       disable_features=kwargs.pop("disable_features", None),

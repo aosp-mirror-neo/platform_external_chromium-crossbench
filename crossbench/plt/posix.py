@@ -10,7 +10,15 @@ import logging
 import pathlib
 import re
 import shlex
-from typing import TYPE_CHECKING, Final, Generator, Iterator, Mapping, override
+from typing import (
+  TYPE_CHECKING,
+  Final,
+  Generator,
+  Iterator,
+  Mapping,
+  Sequence,
+  override,
+)
 
 from crossbench import path as pth
 from crossbench.helper.wait import WaitRange
@@ -371,10 +379,28 @@ class PosixPlatform(Platform, metaclass=abc.ABCMeta):
 
   @override
   def copy_dir(
-    self, from_path: pth.AnyPathLike, to_path: pth.AnyPathLike
+    self,
+    from_path: pth.AnyPathLike,
+    to_path: pth.AnyPathLike,
+    *,
+    symlinks: bool = False,
+    ignore_patterns: Sequence[str] = (),
+    ignore_dangling_symlinks: bool = False,
+    dirs_exist_ok: bool = False,
   ) -> pth.AnyPath:
     if self.is_local:
-      return super().copy_dir(from_path, to_path)
+      return super().copy_dir(
+        from_path,
+        to_path,
+        symlinks=symlinks,
+        ignore_patterns=ignore_patterns,
+        ignore_dangling_symlinks=ignore_dangling_symlinks,
+        dirs_exist_ok=dirs_exist_ok,
+      )
+    if symlinks or ignore_patterns or ignore_dangling_symlinks or dirs_exist_ok:
+      raise NotImplementedError(
+        "Remote copy_dir does not support optional copy_dir arguments."
+      )
     from_path = self.path(from_path)
     to_path = self.path(to_path)
     if not self.exists(from_path):

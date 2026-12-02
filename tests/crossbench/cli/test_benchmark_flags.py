@@ -523,6 +523,17 @@ class BenchmarkFlagsParserTestCase(BaseCliTestCase):
       args = self.parse_args(flag)
       self.assertEqual(str(args.browser_cache_dir), "/cache")
 
+  def test_profile_seed(self) -> None:
+    self.fs.create_dir("/seed")
+    args = self.parse_args("--profile-seed=/seed")
+    self.assertEqual(args.profile_seed, pth.LocalPath("/seed"))
+    with self.assertRaisesRegex(argparse.ArgumentError, "does not exist"):
+      self.parse_args("--profile-seed=/missing-seed")
+    with self.assertRaisesRegex(
+      argparse.ArgumentError, "--browser-cache-dir|--profile-seed"
+    ):
+      self.parse_args("--browser-cache-dir=/cache", "--profile-seed=/seed")
+
   def test_http_request_timeout(self) -> None:
     args = self.parse_args("--http-request-timeout=12.5s")
     self.assertEqual(args.http_request_timeout, dt.timedelta(seconds=12.5))

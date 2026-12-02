@@ -406,6 +406,35 @@ class BaseNativePlatformTestCase(unittest.TestCase):
       self.assertEqual(self.platform.cat(src_file), "some data")
       self.assertEqual(self.platform.cat(dst_file), "some data")
 
+  def test_copy_dir_options(self) -> None:
+    with self.platform.TemporaryDirectory() as tmp_dir:
+      src_dir = tmp_dir / "src"
+      dst_dir = tmp_dir / "dst"
+      self.platform.mkdir(src_dir)
+      self.platform.mkdir(dst_dir)
+      if self.platform.is_remote:
+        with self.assertRaises(NotImplementedError):
+          self.platform.copy_dir(src_dir, dst_dir, dirs_exist_ok=True)
+        return
+      self.platform.write_text(src_dir / "keep.txt", "some data")
+      self.platform.write_text(src_dir / "skip.tmp", "ignored")
+      if not self.platform.is_win:
+        self.platform.local_path(src_dir / "link.txt").symlink_to("keep.txt")
+      self.platform.copy_dir(
+        src_dir,
+        dst_dir,
+        symlinks=True,
+        ignore_patterns=("*.tmp",),
+        ignore_dangling_symlinks=True,
+        dirs_exist_ok=True,
+      )
+      self.assertEqual(self.platform.cat(dst_dir / "keep.txt"), "some data")
+      self.assertFalse(self.platform.exists(dst_dir / "skip.tmp"))
+      if not self.platform.is_win:
+        self.assertTrue(
+          self.platform.local_path(dst_dir / "link.txt").is_symlink()
+        )
+
   def test_home(self):
     if self.platform.is_local:
       self.assertEqual(self.platform.home(), pathlib.Path.home())

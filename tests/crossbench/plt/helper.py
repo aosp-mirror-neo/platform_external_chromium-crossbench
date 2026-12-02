@@ -256,6 +256,37 @@ class BaseLocalMockPlatformTestMixin(BaseMockPlatformTestCase):
       self.assertEqual(ports.forward(port, port), port)
       ports.stop_forward(port)
 
+  def test_copy_dir_options(self) -> None:
+    src_dir = self.platform.local_path(pth.LocalPath("/copy_dir_src"))
+    dst_dir = self.platform.local_path(pth.LocalPath("/copy_dir_dst"))
+    self.fs.create_file(src_dir / "keep.txt", contents="hello")
+    self.fs.create_file(src_dir / "skip.tmp", contents="ignored")
+    self.fs.create_symlink(src_dir / "link.txt", src_dir / "keep.txt")
+    self.fs.create_symlink(src_dir / "dangling", src_dir / "missing")
+    self.fs.create_dir(dst_dir)
+    # pyfakefs raises AttributeError on os.listxattr when emulating non-Linux
+    # OSes on a Linux host.
+    with mock.patch("os.listxattr", return_value=[], create=True):
+      self.platform.copy_dir(
+        src_dir,
+        dst_dir,
+        symlinks=True,
+        ignore_patterns=("*.tmp",),
+        ignore_dangling_symlinks=True,
+        dirs_exist_ok=True,
+      )
+    self.assertEqual((dst_dir / "keep.txt").read_text(), "hello")
+    self.assertFalse((dst_dir / "skip.tmp").exists())
+    dst_link = dst_dir / "link.txt"
+    dst_dangling = dst_dir / "dangling"
+    if self.platform.is_win:
+      self.assertFalse(dst_link.is_symlink())
+      self.assertEqual(dst_link.read_text(), "hello")
+      self.assertFalse(dst_dangling.exists() or dst_dangling.is_symlink())
+    else:
+      self.assertTrue(dst_link.is_symlink())
+      self.assertTrue(dst_dangling.is_symlink())
+
 
 class BasePosixMockPlatformTestCase(BaseMockPlatformTestCase):
   platform: PosixPlatform
@@ -267,6 +298,20 @@ class BasePosixMockPlatformTestCase(BaseMockPlatformTestCase):
 
   def test_is_posix(self):
     self.assertTrue(self.platform.is_posix)
+
+  def test_remote_copy_dir_options_unsupported(self) -> None:
+    if self.platform.is_local:
+      return
+    src_dir = pth.AnyPosixPath("/src")
+    dst_dir = pth.AnyPosixPath("/dst")
+    with self.assertRaises(NotImplementedError):
+      self.platform.copy_dir(src_dir, dst_dir, dirs_exist_ok=True)
+    with self.assertRaises(NotImplementedError):
+      self.platform.copy_dir(src_dir, dst_dir, ignore_patterns=("*.tmp",))
+    with self.assertRaises(NotImplementedError):
+      self.platform.copy_dir(src_dir, dst_dir, symlinks=True)
+    with self.assertRaises(NotImplementedError):
+      self.platform.copy_dir(src_dir, dst_dir, ignore_dangling_symlinks=True)
 
   def test_path_conversion(self):
     self.assertIsInstance(self.platform.path("foo/bar"), pathlib.PurePosixPath)

@@ -958,13 +958,36 @@ class Platform(abc.ABC):
     return self.copy_file(from_path, to_path)
 
   def copy_dir(
-    self, from_path: pth.AnyPathLike, to_path: pth.AnyPathLike
+    self,
+    from_path: pth.AnyPathLike,
+    to_path: pth.AnyPathLike,
+    *,
+    symlinks: bool = False,
+    ignore_patterns: Sequence[str] = (),
+    ignore_dangling_symlinks: bool = False,
+    dirs_exist_ok: bool = False,
   ) -> pth.AnyPath:
+    """Copy a directory tree from `from_path` to `to_path`.
+
+    When `symlinks` is True, symlinks are preserved where supported (see
+    WinPlatform, which copies symlink targets instead because creating symlinks
+    on Windows requires admin privileges).
+    """
     from_path = self.local_path(from_path)
     to_path = self.local_path(to_path)
     if from_path != to_path:
       self.mkdir(to_path.parent, parents=True, exist_ok=True)
-      shutil.copytree(os.fspath(from_path), os.fspath(to_path))
+      ignore = None
+      if ignore_patterns:
+        ignore = shutil.ignore_patterns(*ignore_patterns)
+      shutil.copytree(
+        os.fspath(from_path),
+        os.fspath(to_path),
+        symlinks=symlinks,
+        ignore=ignore,
+        ignore_dangling_symlinks=ignore_dangling_symlinks,
+        dirs_exist_ok=dirs_exist_ok,
+      )
     return to_path
 
   def copy_file(

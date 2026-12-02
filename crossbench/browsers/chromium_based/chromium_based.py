@@ -235,6 +235,8 @@ class ChromiumBased(Browser):
     # We only deal with the user-data-dir here and ignore the user-cache-dir.
     user_data_dir = self.settings.cache_dir
     if flag_user_data_dir := self._flags.get("--user-data-dir", None):
+      if self.settings.profile_seed:
+        raise ValueError("Conflicting profile_seed with --user-data-dir.")
       if user_data_dir and str(user_data_dir) != str(flag_user_data_dir):
         raise ValueError(
           "Conflicting cache_dir from "
@@ -260,6 +262,23 @@ class ChromiumBased(Browser):
 
     # Using a temp-dir on macos also forces the user-cache-dir to be there.
     user_data_dir = self.platform.mkdtemp(prefix=f"{self.type_name()}_")
+    if profile_seed := self.settings.profile_seed:
+      try:
+        self.platform.copy_dir(
+          profile_seed,
+          user_data_dir,
+          symlinks=True,
+          ignore_patterns=(
+            "SingletonLock",
+            "SingletonCookie",
+            "SingletonSocket",
+          ),
+          ignore_dangling_symlinks=True,
+          dirs_exist_ok=True,
+        )
+      except BaseException:
+        self.platform.rm(user_data_dir, missing_ok=True, dir=True)
+        raise
     return user_data_dir
 
   @property

@@ -5,6 +5,7 @@
 import abc
 import argparse
 import contextlib
+import copy
 import dataclasses
 import logging
 from typing import (
@@ -417,6 +418,13 @@ class BaseBrowserVariantsConfig(abc.ABC):
       clear_cache_dir = browser_config.clear_cache
     if clear_cache_dir is None:
       clear_cache_dir = True
+    if profile_seed := (args.profile_seed or browser_config.profile_seed):
+      if not browser_cls.attributes().is_chromium_based:
+        raise ConfigError(
+          "profile_seed is only supported for Chromium-based browsers, "
+          f"got {browser_cls.type_name()!r}"
+        )
+      profile_seed = profile_seed.absolute()
     if apk_config and not browser_platform.is_android:
       raise ConfigError("apk is only valid for Android browser variants")
     # TODO: Support env_vars for all WebDriver browsers (e.g. via a
@@ -429,6 +437,7 @@ class BaseBrowserVariantsConfig(abc.ABC):
     settings = Settings(
       cache_dir=browser_cache_dir,
       clear_cache_dir=clear_cache_dir,
+      profile_seed=profile_seed,
       flags=flags,
       network=network,
       driver_path=self._get_driver_path(args, browser_config),
@@ -548,6 +557,9 @@ class BrowserVariantsConfigDict(BaseBrowserVariantsConfig):
   def parse_config_path(
     self, path: pth.LocalPath, args: argparse.Namespace
   ) -> None:
+    if profile_seed := args.profile_seed:
+      args = copy.copy(args)
+      args.profile_seed = profile_seed.expanduser().absolute()
     with change_cwd(path.parent):
       with path.open(encoding="utf-8") as f:
         self.parse_text_io(f, args)
