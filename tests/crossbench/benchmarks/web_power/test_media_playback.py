@@ -55,6 +55,15 @@ class WebPowerMediaPlaybackStoryTestCase(BaseCrossbenchTestCase):
     self.assertEqual(story.volume, VolumeMode.OFF)
     self.assertEqual(story.ambient_mode, AmbientMode.UNCHANGED)
 
+  def test_evaluate_with_gesture_delegates_to_browser(self) -> None:
+    story = WebPowerMediaPlaybackStory(
+      name_suffix="test",
+      site_config=WebPowerSiteConfig(url="https://youtube.com"),
+    )
+    browser = mock.Mock()
+    story._evaluate_with_gesture(browser, "button.click();")
+    browser.js_with_user_gesture.assert_called_once_with("button.click();")
+
   def test_has_ambient_mode(self) -> None:
     story = WebPowerMediaPlaybackStory(
       name_suffix="test",

@@ -18,7 +18,6 @@ from crossbench.benchmarks.web_power.volume_helper import (
   AndroidVolumeController,
   VolumeMode,
 )
-from crossbench.browsers.webdriver import WebDriverBrowser
 from crossbench.parse import DurationParser
 
 if TYPE_CHECKING:
@@ -26,7 +25,6 @@ if TYPE_CHECKING:
   from crossbench.cli.parser import CBArgumentParser
   from crossbench.runner.actions import Actions
   from crossbench.runner.run import Run
-  from crossbench.types import Json
 
 
 class AmbientMode(enum.StrEnum):
@@ -101,20 +99,8 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
   def _wait_js_condition(self, actions: Actions, js_code: str) -> None:
     actions.wait_js_condition(js_code, min_interval=0.2, timeout=5.0)
 
-  # TODO(eladalon): Move this simulated user gesture capability into the core of
-  # Crossbench so standard actions can leverage it natively, and get rid of
-  # the `noqa: SLF001` suppressions.
-  def _evaluate_with_gesture(self, browser: Browser, js_code: str) -> Json:
-    assert isinstance(browser, WebDriverBrowser), "Unsupported browser."
-    result = browser._private_driver.execute_cdp_cmd(  # noqa: SLF001
-      "Runtime.evaluate",
-      {
-        "expression": js_code,
-        "returnByValue": True,
-        "userGesture": True,
-      },
-    )
-    return result["result"].get("value")
+  def _evaluate_with_gesture(self, browser: Browser, js_code: str) -> None:
+    browser.js_with_user_gesture(js_code)
 
   def _click_element(self, actions: Actions, selector: str) -> None:
     self._wait_js_condition(actions, f"return !!({selector});")

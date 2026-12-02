@@ -112,6 +112,23 @@ class ChromiumBasedWebDriver(
       },
     )["value"]
 
+  @override
+  def js_with_user_gesture(self, script: str) -> object:
+    res = self._execute_cdp_cmd(
+      self._private_driver,
+      "Runtime.evaluate",
+      {
+        "expression": f"(function(){{{script}}})()",
+        "returnByValue": True,
+        "userGesture": True,
+      },
+    )
+    if details := res.get("exceptionDetails"):
+      raise ValueError(f"Could not execute JS: {details}")
+    result = res.get("result")
+    assert isinstance(result, dict), f"Invalid Runtime.evaluate result: {res}"
+    return result.get("value")
+
   def perfetto_categories(self) -> TrackEventDescriptor:
     descriptor = TrackEventDescriptor()
     response = self._execute_cdp_cmd(

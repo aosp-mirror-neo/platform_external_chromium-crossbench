@@ -301,15 +301,21 @@ class CdpAndroidBrowser(ChromiumBased):
     arguments: Sequence[object] = (),
   ) -> object:
     del timeout
+    return self._evaluate(script, arguments, user_gesture=False)
+
+  @override
+  def js_with_user_gesture(self, script: str) -> object:
+    return self._evaluate(script, (), user_gesture=True)
+
+  def _evaluate(
+    self, script: str, arguments: Sequence[object], user_gesture: bool
+  ) -> object:
     args_json = json.dumps(arguments)
     expression = f"(function(){{{script}}}).apply(window, {args_json})"
-    res = self._send_cdp(
-      "Runtime.evaluate",
-      {
-        "expression": expression,
-        "returnByValue": True,
-      },
-    )
+    params: JsonDict = {"expression": expression, "returnByValue": True}
+    if user_gesture:
+      params["userGesture"] = True
+    res = self._send_cdp("Runtime.evaluate", params)
     result = res.get("result")
     assert isinstance(result, dict), f"Invalid Runtime.evaluate result: {res}"
     if "exceptionDetails" in result:

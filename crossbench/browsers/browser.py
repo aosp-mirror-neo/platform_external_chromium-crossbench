@@ -504,6 +504,14 @@ class Browser(abc.ABC):
   ) -> object:
     pass
 
+  def js_with_user_gesture(self, script: str) -> object:
+    """Runs `script` like `js()`, as if the user had just used the page.
+
+    Some web APIs, such as fullscreen, only work in response to the user.
+    """
+    del script
+    raise NotImplementedError(f"User gestures are not supported by {self}")
+
   def clear_cache(self) -> None:
     raise NotImplementedError(f"Cache clearing is not supported by {self}")
 

@@ -341,6 +341,44 @@ class ChromiumBasedWebDriverTestCase(unittest.TestCase):
     self.assertEqual(mock_driver.set_window_rect.call_count, 3)
     self.assertEqual(mock_sleep.call_count, 2)
 
+  def test_js_without_user_gesture(self) -> None:
+    mock_driver = mock.MagicMock(name="Mock Driver")
+    browser = MockChromiumBasedWebDriver("test-driver", mock_driver)
+    browser._is_running = True
+    mock_driver.execute_script.return_value = 42
+
+    self.assertEqual(browser.js("return 42;"), 42)
+    mock_driver.execute_script.assert_called_once_with("return 42;")
+    # Only the DevTools command can carry a user gesture.
+    mock_driver.execute.assert_not_called()
+
+  def test_js_with_user_gesture(self) -> None:
+    mock_driver = mock.MagicMock(name="Mock Driver")
+    browser = MockChromiumBasedWebDriver("test-driver", mock_driver)
+    mock_driver.execute.return_value = {"value": {"result": {"value": 42}}}
+
+    self.assertEqual(browser.js_with_user_gesture("return 42;"), 42)
+    mock_driver.execute.assert_called_once_with(
+      "executeCdpCommand",
+      {
+        "cmd": "Runtime.evaluate",
+        "params": {
+          "expression": "(function(){return 42;})()",
+          "returnByValue": True,
+          "userGesture": True,
+        },
+      },
+    )
+
+  def test_js_with_user_gesture_exception(self) -> None:
+    mock_driver = mock.MagicMock(name="Mock Driver")
+    browser = MockChromiumBasedWebDriver("test-driver", mock_driver)
+    mock_driver.execute.return_value = {
+      "value": {"result": {}, "exceptionDetails": {"text": "Uncaught"}}
+    }
+    with self.assertRaisesRegex(ValueError, "Uncaught"):
+      browser.js_with_user_gesture("throw new Error('no');")
+
   def test_switch_tab_title(self):
     browser, mock_driver = self._make_tab_switch_mocks(["a", "b", "c"], "b")
 

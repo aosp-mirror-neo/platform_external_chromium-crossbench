@@ -178,6 +178,32 @@ class CdpAndroidBrowserTest(CrossbenchFakeFsTestCase):
       "(function(){return 42;}).apply(window, [])",
     )
 
+  def test_js_without_user_gesture(self) -> None:
+    self._respond_with({"result": {"value": 42}})
+    self.browser.js("return 42;")
+    self.assertNotIn("userGesture", self.mock_devtools.commands[0]["params"])
+
+  def test_js_with_user_gesture(self) -> None:
+    self._respond_with({"result": {"value": 42}})
+    self.assertEqual(self.browser.js_with_user_gesture("return 42;"), 42)
+    cmd = self.mock_devtools.commands[0]
+    self.assertEqual(cmd["method"], "Runtime.evaluate")
+    self.assertEqual(
+      cmd["params"],
+      {
+        "expression": "(function(){return 42;}).apply(window, [])",
+        "returnByValue": True,
+        "userGesture": True,
+      },
+    )
+
+  def test_js_with_user_gesture_exception(self) -> None:
+    self._respond_with(
+      {"exceptionDetails": {"exception": {"description": "Error: no"}}}
+    )
+    with self.assertRaisesRegex(ValueError, "Error: no"):
+      self.browser.js_with_user_gesture("throw new Error('no');")
+
   def test_js_with_arguments(self) -> None:
     self.mock_devtools.next_response = (
       True,
