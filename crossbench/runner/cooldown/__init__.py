@@ -5,6 +5,7 @@
 from crossbench.runner.cooldown.config import (
   DEFAULT_COOLDOWN_GATES,
   CooldownConfig,
+  CooldownTiming,
 )
 from crossbench.runner.cooldown.cooldown import CooldownRunner
 from crossbench.runner.cooldown.gates import (
@@ -28,6 +29,7 @@ __all__ = [
   "CooldownGate",
   "CooldownGateType",
   "CooldownRunner",
+  "CooldownTiming",
   "OsThrottledCheck",
   "OsThrottledGate",
   "ThermalStatusCheck",

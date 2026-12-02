@@ -1,6 +1,7 @@
 {
   // See crossbench/runner/cooldown/config.py for more details
   "cooldown": {
+    "when": "before_browser"
     "min_delay": "0s"
     "timeout": "5m"
     "poll_interval": "1s"

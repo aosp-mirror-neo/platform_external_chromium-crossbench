@@ -14,15 +14,21 @@ from crossbench.runner.cooldown import (
   CooldownConfig,
   CooldownGate,
   CooldownRunner,
+  CooldownTiming,
   OsThrottledGate,
   ThermalStatusGate,
 )
+from crossbench.runner.run import Run
 from crossbench.runner.runner import Runner
 from tests import test_helper
-from tests.crossbench.mock_browser import MockChromeAndroidStable
+from tests.crossbench.mock_browser import (
+  MockChromeAndroidStable,
+  MockChromeDev,
+)
 from tests.crossbench.mock_helper import (
   AndroidAdbMockPlatform,
   MockAdb,
+  MockBenchmark,
 )
 from tests.crossbench.runner.helper import BaseRunnerTestCase
 
@@ -30,10 +36,17 @@ from tests.crossbench.runner.helper import BaseRunnerTestCase
 class CooldownConfigTestCase(unittest.TestCase):
   def test_default(self) -> None:
     config = CooldownConfig.default()
+    self.assertIs(config.when, CooldownTiming.BEFORE_BROWSER)
     self.assertEqual(config.min_delay, dt.timedelta())
     self.assertEqual(config.timeout, dt.timedelta(minutes=5))
     self.assertEqual(config.poll_interval, dt.timedelta(seconds=1))
     self.assertEqual(config.gates, (OsThrottledGate(),))
+
+  def test_parse_timing(self) -> None:
+    config = CooldownConfig.parse({"when": "after_browser"})
+    self.assertIs(config.when, CooldownTiming.AFTER_BROWSER)
+    with self.assertRaises(argparse.ArgumentTypeError):
+      CooldownConfig.parse({"when": "invalid_phase"})
 
   def test_parse_str_duration_and_input(self) -> None:
     config = CooldownConfig.parse("5s")
@@ -252,6 +265,100 @@ class CooldownRunnerTestCase(BaseRunnerTestCase):
       CooldownRunner(config).wait(runner, self.platform)
     self.assertEqual(throttled_mock.call_count, 3)
     self.assertEqual(sleeps, [dt.timedelta(seconds=3), dt.timedelta(seconds=2)])
+
+  def _record_lifecycle_events(self, when: CooldownTiming) -> list[str]:
+    events: list[str] = []
+    browser = MockChromeDev(
+      "chrome-dev", settings=Settings(platform=self.platform)
+    )
+    story = self.stories[0]
+    runner = Runner(
+      self.out_dir / f"timing_{when.value}",
+      browsers=[browser],
+      benchmark=MockBenchmark([story]),
+      platform=self.platform,
+      cooldown_config=CooldownConfig(when=when),
+      throw=True,
+      in_memory_result_db=True,
+    )
+    orig_start = browser.start
+    orig_splash = Run._run_splashscreen
+    orig_cooldown = runner.cooldown_runner.wait
+    orig_story_setup = story.setup
+
+    def tracked_start(*args, **kwargs):
+      events.append("browser_start")
+      return orig_start(*args, **kwargs)
+
+    def tracked_splash(*args, **kwargs):
+      events.append("splashscreen")
+      return orig_splash(*args, **kwargs)
+
+    def tracked_cooldown(*args, **kwargs):
+      events.append("cooldown")
+      return orig_cooldown(*args, **kwargs)
+
+    def tracked_story_setup(*args, **kwargs):
+      events.append("story_setup")
+      return orig_story_setup(*args, **kwargs)
+
+    with (
+      mock.patch.object(browser, "start", side_effect=tracked_start),
+      mock.patch.object(Run, "_run_splashscreen", autospec=True) as splash_mock,
+      mock.patch.object(
+        runner.cooldown_runner, "wait", side_effect=tracked_cooldown
+      ),
+      mock.patch.object(story, "setup", side_effect=tracked_story_setup),
+    ):
+      splash_mock.side_effect = tracked_splash
+      runner.run(is_dry_run=False)
+    return events
+
+  def test_cooldown_timing_before_vs_after_browser(self) -> None:
+    self.assertEqual(
+      self._record_lifecycle_events(CooldownTiming.BEFORE_BROWSER),
+      ["cooldown", "browser_start", "splashscreen", "story_setup"],
+    )
+    self.assertEqual(
+      self._record_lifecycle_events(CooldownTiming.AFTER_BROWSER),
+      ["browser_start", "splashscreen", "cooldown", "story_setup"],
+    )
+
+  def test_after_browser_resets_run_start_datetime(self) -> None:
+    browser = MockChromeDev(
+      "chrome-dev", settings=Settings(platform=self.platform)
+    )
+    story = self.stories[0]
+    runner = Runner(
+      self.out_dir / "timing_start_reset",
+      browsers=[browser],
+      benchmark=MockBenchmark([story]),
+      platform=self.platform,
+      cooldown_config=CooldownConfig(when=CooldownTiming.AFTER_BROWSER),
+      throw=True,
+      in_memory_result_db=True,
+    )
+    recorded_during_cooldown: list[dt.datetime] = []
+
+    def fake_cooldown(*args, **kwargs) -> None:
+      del args, kwargs
+      recorded_during_cooldown.append(runner.runs[0].start_datetime)
+
+    t0 = dt.datetime(2026, 1, 1, 12, 0, 0)
+    t1 = dt.datetime(2026, 1, 1, 12, 4, 0)
+    with (
+      mock.patch.object(
+        runner.cooldown_runner, "wait", side_effect=fake_cooldown
+      ),
+      mock.patch("crossbench.runner.run.dt") as mock_dt,
+    ):
+      mock_dt.datetime.now.side_effect = [t0, t0, t1, t1]
+      mock_dt.datetime.fromtimestamp = dt.datetime.fromtimestamp
+      mock_dt.datetime.max = dt.datetime.max
+      mock_dt.UTC = dt.UTC
+      runner.run(is_dry_run=False)
+    self.assertEqual(recorded_during_cooldown, [t0])
+    self.assertEqual(runner.runs[0].start_datetime, t1)
 
 
 if __name__ == "__main__":

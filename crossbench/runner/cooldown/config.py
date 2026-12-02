@@ -5,9 +5,10 @@
 import argparse
 import dataclasses
 import datetime as dt
+import enum
 from typing import Final, Self, override
 
-from crossbench.config import ConfigObject, ConfigParser
+from crossbench.config import ConfigEnum, ConfigObject, ConfigParser
 from crossbench.parse import DurationParser, ObjectParser
 from crossbench.plt.thermal import ThermalStatus
 from crossbench.runner.cooldown.gates import (
@@ -19,13 +20,27 @@ from crossbench.runner.cooldown.gates import (
 DEFAULT_COOLDOWN_GATES: Final[tuple[CooldownGate, ...]] = (OsThrottledGate(),)
 
 
+@enum.unique
+class CooldownTiming(ConfigEnum):
+  BEFORE_BROWSER = (
+    "before_browser",
+    "Run cooldown during run setup before launching the browser (default).",
+  )
+  AFTER_BROWSER = (
+    "after_browser",
+    "Run cooldown after browser startup and splash screen, before probes and "
+    "story setup.",
+  )
+
+
 @dataclasses.dataclass(frozen=True)
 class CooldownConfig(ConfigObject):
   """Unified configuration for pre-run device cooldown.
 
   Combines an optional fixed initial delay (`min_delay`) with a list of
   polymorphic cooldown `gates` (e.g. `os_throttled`, `thermal_status`) bounded
-  by `timeout` and sampled every `poll_interval`.
+  by `timeout` and sampled every `poll_interval`, executed at the lifecycle
+  phase configured by `when`.
 
   Supported CLI / config inputs:
   - Duration or interactive prompt string: e.g. `"5s"`, `"3"`, `"input"`
@@ -36,6 +51,7 @@ class CooldownConfig(ConfigObject):
     `.hjson` config file path (see `config/doc/cooldown.config.hjson`).
   """
 
+  when: CooldownTiming = CooldownTiming.BEFORE_BROWSER
   min_delay: dt.timedelta = dt.timedelta()
   timeout: dt.timedelta = dt.timedelta(minutes=5)
   poll_interval: dt.timedelta = dt.timedelta(seconds=1)
@@ -86,6 +102,13 @@ class CooldownConfig(ConfigObject):
   @override
   def config_parser(cls) -> ConfigParser[Self]:
     parser = ConfigParser(cls, default=cls.default())
+    parser.add_argument(
+      "when",
+      type=CooldownTiming,
+      default=CooldownTiming.BEFORE_BROWSER,
+      choices=CooldownTiming,
+      help="Lifecycle phase when cooldown executes.",
+    )
     parser.add_default_argument(
       "min_delay",
       aliases=("delay", "cool_down_time"),

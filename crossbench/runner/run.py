@@ -22,6 +22,7 @@ from crossbench.probes.probe_context import ProbeContext
 from crossbench.probes.results import ProbeResultDict
 from crossbench.runner.actions import Actions
 from crossbench.runner.anomalies import Anomalies
+from crossbench.runner.cooldown import CooldownTiming
 from crossbench.runner.exception import StopStoryException
 from crossbench.runner.probe_context_manager import ProbeContextManager
 from crossbench.runner.result_origin import ResultOrigin
@@ -379,6 +380,9 @@ class Run(ResultOrigin):
     a pre-run checklist."""
     self._story.validate_env(env, self)
 
+  def _should_cooldown(self, timing: CooldownTiming) -> bool:
+    return self.runner.cooldown_config.when == timing
+
   def _run_cooldown(self) -> None:
     with (
       self._exceptions.capture("cooldown"),
@@ -390,7 +394,9 @@ class Run(ResultOrigin):
     self._state.transition(State.INITIAL, to=State.SETUP)
     self._setup_dirs()
     with change_cwd(self._out_dir), self.exception_info(*self.info_stack):
-      if not is_dry_run:
+      if not is_dry_run and self._should_cooldown(
+        CooldownTiming.BEFORE_BROWSER
+      ):
         self._run_cooldown()
       self._probe_context_manager.setup(self.probes, is_dry_run)
     self._log_setup()
@@ -462,6 +468,9 @@ class Run(ResultOrigin):
     self._state.transition(State.READY, to=State.RUN)
     if not is_dry_run and self.browser.is_running:
       self._run_splashscreen()
+    if not is_dry_run and self._should_cooldown(CooldownTiming.AFTER_BROWSER):
+      self._run_cooldown()
+      self._start_datetime = dt.datetime.now()
     with self._probe_context_manager.open(is_dry_run):
       logging.info("RUNNING STORY")
       self._state.expect(State.RUN)
