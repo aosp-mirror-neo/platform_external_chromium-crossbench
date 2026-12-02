@@ -4,7 +4,7 @@
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
-import {fetchGcsMetadata, isGcsAuthError, isGcsUploadAuthError, parseGcsUrl, resolveGcsUploadDestination, uploadGcsArchive} from '../../../src/cloud/gcs_client';
+import {fetchGcsMetadata, GcsError, isGcsAuthError, isGcsUploadAuthError, parseGcsUrl, resolveGcsUploadDestination, uploadGcsArchive} from '../../../src/cloud/gcs_client';
 import {clearAllAuthTokens} from '../../../src/cloud/gis_auth';
 
 describe('GCS URL Parsing, Generation Support, and Upload', () => {
@@ -103,7 +103,7 @@ describe('GCS URL Parsing, Generation Support, and Upload', () => {
       try {
         await fetchGcsMetadata('gs://bucket/restricted.wprgo', 'token');
       } catch (err) {
-        return err as Error;
+        return err as GcsError;
       }
       throw new Error('Expected the metadata fetch to fail.');
     };
@@ -120,16 +120,25 @@ describe('GCS URL Parsing, Generation Support, and Upload', () => {
             'GCS authorization failed (403). user@example.com does not ' +
             'have storage.objects.get access.');
     expect(isGcsAuthError(noAccess)).toBe(true);
+    expect(noAccess.bucket).toBe('bucket');
+    expect(noAccess.status).toBe(403);
+    expect(noAccess.authReason).toBe('forbidden');
+    expect(noAccess.accountEmail).toBe('user@example.com');
 
     const noScope = await failure();
     expect(noScope.message).toContain('did not include Cloud Storage access');
     expect(isGcsAuthError(noScope)).toBe(true);
+    expect(noScope.authReason).toBe('missing-scope');
+    expect(noScope.accountEmail).toBe('');
 
     // Without a readable reason the generic advice is kept.
-    expect((await failure()).message)
+    const generic = await failure();
+    expect(generic.message)
         .toBe(
             'GCS authorization failed (403). Ensure you are signed in with ' +
             'an authorized account.');
+    expect(generic.authReason).toBe('forbidden');
+    expect(generic.accountEmail).toBe('');
   });
 
   it('distinguishes 401/403 GCS auth errors from 404 errors', async () => {
@@ -145,6 +154,8 @@ describe('GCS URL Parsing, Generation Support, and Upload', () => {
       err401 = err;
     }
     expect(isGcsAuthError(err401)).toBe(true);
+    expect((err401 as GcsError).authReason).toBe('unauthenticated');
+    expect((err401 as GcsError).status).toBe(401);
 
     let err404: unknown;
     try {
@@ -166,5 +177,8 @@ describe('GCS URL Parsing, Generation Support, and Upload', () => {
       uploadErr403 = err;
     }
     expect(isGcsUploadAuthError(uploadErr403)).toBe(true);
+    expect((uploadErr403 as GcsError).bucket)
+        .toBe('web-power-crossbench-export');
+    expect((uploadErr403 as GcsError).authReason).toBe('forbidden');
   });
 });

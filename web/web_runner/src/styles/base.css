@@ -444,6 +444,11 @@ input.modified {
   opacity: 0;
   visibility: hidden;
 }
+/* Elements meant only for Basic mode step aside when Story Configuration is
+ * already visible in Advanced mode. */
+[data-ui-mode="advanced"] .basic-only {
+  display: none;
+}
 /* Switching mode fades the card and slides what is below it. The page
  * turns this on at the first switch, so that it opens without motion. */
 .ui-mode-animated .advanced-only {

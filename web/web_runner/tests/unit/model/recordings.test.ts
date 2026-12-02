@@ -760,4 +760,112 @@ describe('RecordingsModel', () => {
     await h.model.refresh(true);
     expect(seen).toEqual(['rows']);
   });
+
+  describe('authorization errors and account switching', () => {
+    it('picks an uncached auth-requiring archive for probeArchiveUrl',
+       async () => {
+         const h = new Harness();
+         h.required = [archive(PHONE), archive(PARTNER)];
+         await h.model.refresh();
+         expect(h.model.probeArchiveUrl()).toBe(PARTNER);
+         expect(h.model.probeArchiveUrl(PHONE)).toBe(PHONE);
+
+         h.required = [];
+         await h.model.refresh();
+         expect(h.model.probeArchiveUrl()).toBeNull();
+       });
+
+    it('reports a signed-in 403 during automatic download and clears it on ' +
+           'switchAccount',
+       async () => {
+         const switchedUrls: Array<string|undefined> = [];
+         let token = 'wrong-token';
+         let switchShouldFail = false;
+         const cache = new Map<string, CachedRecording>();
+         const model = new RecordingsModel(
+             {
+               log: () => {},
+               isBenchmarkRunning: () => false,
+               setRunProgress: () => {},
+               onSignedIn: () => {},
+               requiredArchives: () => [archive(PARTNER)],
+             },
+             {
+               getCached: async (url) => cache.get(url) ?? null,
+               deleteCached: async () => {},
+               download: async (url, tok) => {
+                 if (tok === 'wrong-token') {
+                   throw new AccessDenied('403');
+                 }
+                 const rec = {size: 10, data: new Uint8Array(10)};
+                 cache.set(url, rec);
+                 return rec;
+               },
+               probeAnonymousAccess: async () => {},
+               isAuthError: (err) => err instanceof AccessDenied,
+               requiresSignIn: (url) => url === PARTNER,
+               accessToken: () => token,
+               signIn: async () => {},
+               switchAccount: async (probeUrl) => {
+                 switchedUrls.push(probeUrl);
+                 token = '';
+                 if (switchShouldFail) {
+                   throw new Error('Sign-in window was closed.');
+                 }
+                 token = 'good-token';
+               },
+               describeAuthError: (err, url) => err instanceof AccessDenied ?
+                   {
+                     bucket: 'partner-bucket',
+                     reason: 'forbidden',
+                     email: 'wrong@example.com',
+                     message: err.message,
+                     probeUrl: url,
+                   } :
+                   null,
+             },
+             () => () => {});
+
+         await model.refresh();
+         await model.downloadMissing({interactive: false});
+
+         // Signed-in 403 must surface authError instead of hiding as
+         // needs-auth.
+         expect(model.getAuthError()).toEqual({
+           bucket: 'partner-bucket',
+           reason: 'forbidden',
+           email: 'wrong@example.com',
+           message: '403',
+           probeUrl: PARTNER,
+         });
+         expect(model.getRows()[0].state).toBe('failed');
+
+         // Cancelling account switch leaves the user signed out and clears the
+         // stale auth error.
+         switchShouldFail = true;
+         await model.switchAccount();
+         expect(switchedUrls).toEqual([PARTNER]);
+         expect(model.getAuthError()).toBeNull();
+         expect(model.getRows()[0].state).toBe('needs-sign-in');
+
+         // Succeeding account switch clears authError and downloads cleanly.
+         token = 'wrong-token';
+         await model.downloadMissing({interactive: false});
+         expect(model.getAuthError()).not.toBeNull();
+
+         switchShouldFail = false;
+         await model.switchAccount();
+         expect(model.getAuthError()).toBeNull();
+         await model.downloadMissing({interactive: false});
+         expect(cache.has(PARTNER)).toBe(true);
+
+         // Benchmark changes also clear any lingering auth error.
+         cache.clear();
+         token = 'wrong-token';
+         await model.downloadMissing({interactive: false});
+         expect(model.getAuthError()).not.toBeNull();
+         await model.resetForBenchmarkChange();
+         expect(model.getAuthError()).toBeNull();
+       });
+  });
 });

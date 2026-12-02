@@ -4,8 +4,9 @@
 
 import {beforeEach, describe, expect, it} from 'vitest';
 
+import {PARTNER_LOADLINE_ACCESS_FORM_URL, PARTNER_LOADLINE_BUCKET} from '../../../src/cloud/gcs_client';
 import {type BenchmarkArchiveRef} from '../../../src/model/catalog';
-import {type CachedRecording, RecordingsModel} from '../../../src/model/recordings';
+import {type CachedRecording, type RecordingsAuthError, RecordingsModel} from '../../../src/model/recordings';
 import {requireElement} from '../../../src/ui/dom';
 import {RecordingsView} from '../../../src/ui/recordings_view';
 import {loadIndexHtmlBody, settle} from '../../support/app_harness';
@@ -13,6 +14,10 @@ import {renameElementId} from '../../support/run_config_page';
 
 const PHONE = 'gs://public-bucket/phone.wprgo';
 const PARTNER = 'gs://partner-bucket/partner.wprgo';
+const LOADLINE_PARTNER =
+    `gs://${PARTNER_LOADLINE_BUCKET}/archive_loadline.wprgo`;
+
+class AuthError extends Error {}
 
 /** The recordings section of the real page on a model without a network. */
 class Section {
@@ -20,6 +25,8 @@ class Section {
   token = 'token';
   benchmarkRunning = false;
   failDownloads = false;
+  authFailure: RecordingsAuthError|null = null;
+  switchAccountCount = 0;
   readonly cache = new Map<string, CachedRecording>();
   /** What the view last said about its button covering the sign-in. */
   signInCovered: boolean|null = null;
@@ -40,6 +47,9 @@ class Section {
             },
         download:
             async (url, _token, onProgress) => {
+              if (this.authFailure) {
+                throw new AuthError(this.authFailure.message);
+              }
               if (this.failDownloads) {
                 throw new Error(`GCS download failed (500) for ${url}`);
               }
@@ -50,13 +60,22 @@ class Section {
               return cached;
             },
         probeAnonymousAccess: async () => {},
-        isAuthError: () => false,
-        requiresSignIn: (url) => url.startsWith('gs://partner-bucket/'),
+        isAuthError: (err) => err instanceof AuthError,
+        requiresSignIn: (url) => url.startsWith('gs://partner-bucket/') ||
+            url.startsWith(`gs://${PARTNER_LOADLINE_BUCKET}/`),
         accessToken: () => this.token,
         signIn:
             async () => {
               this.token = 'token';
             },
+        switchAccount:
+            async () => {
+              this.switchAccountCount++;
+              this.authFailure = null;
+              this.token = 'switched-token';
+            },
+        describeAuthError: (err) =>
+            err instanceof AuthError ? this.authFailure : null,
       },
       // The automatic download never fires by itself in these tests.
       () => () => {});
@@ -87,6 +106,14 @@ const progressWrap = () => requireElement('archive-progress-wrap', HTMLElement);
 const progressBar = () => requireElement('archive-progress-bar', HTMLElement);
 const customInput = () =>
     requireElement('custom-archive-input', HTMLInputElement);
+const basicNotice = () => requireElement('wpr-access-notice', HTMLElement);
+const basicNoticeText = () =>
+    requireElement('wpr-access-notice-text', HTMLElement);
+const basicSignInBtn = () =>
+    requireElement('btn-basic-signin-download', HTMLButtonElement);
+const basicProgressWrap = () =>
+    requireElement('wpr-basic-progress-wrap', HTMLElement);
+const authErrorBox = () => requireElement('wpr-auth-error', HTMLElement);
 
 function rowButton(text: string): HTMLButtonElement {
   const button = Array.from(checklist().querySelectorAll('button'))
@@ -302,6 +329,110 @@ describe('RecordingsView', () => {
     expect(rows[1].textContent).toContain(`${PARTNER} (custom)`);
   });
 
+  it('shows the Basic-mode WPR access notice with the form link and hides ' +
+         'it once cached',
+     async () => {
+       const section = new Section();
+       section.required = [{url: LOADLINE_PARTNER, label: 'loadline'}];
+       section.token = '';
+       await section.model.refresh();
+
+       expect(basicNotice().hidden).toBe(false);
+       expect(basicNotice().classList.contains('basic-only')).toBe(true);
+       expect(basicNoticeText().textContent)
+           .toContain(`gs://${PARTNER_LOADLINE_BUCKET}`);
+       const link = basicNoticeText().querySelector('a');
+       expect(link?.getAttribute('href'))
+           .toBe(PARTNER_LOADLINE_ACCESS_FORM_URL);
+       expect(link?.getAttribute('target')).toBe('_blank');
+       expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
+
+       // Clicking Sign in & Download in Basic mode downloads and hides the
+       // notice and progress bar once cached.
+       basicSignInBtn().click();
+       await settle();
+       expect(section.cache.has(LOADLINE_PARTNER)).toBe(true);
+       expect(basicNotice().hidden).toBe(true);
+       expect(basicProgressWrap().hidden).toBe(true);
+     });
+
+  it('omits the partner access form link for non-partner restricted buckets',
+     async () => {
+       const section = new Section();
+       section.required = [{url: PARTNER, label: 'custom'}];
+       section.token = '';
+       await section.model.refresh();
+
+       expect(basicNotice().hidden).toBe(false);
+       expect(basicNoticeText().textContent).toContain('gs://partner-bucket');
+       expect(basicNoticeText().querySelector('a')).toBeNull();
+     });
+
+  it('renders a Device & Run 403 recovery banner with Switch Google account ' +
+         'and missing-scope guidance',
+     async () => {
+       const section = new Section();
+       section.required = [{url: LOADLINE_PARTNER, label: 'loadline'}];
+       section.authFailure = {
+         bucket: PARTNER_LOADLINE_BUCKET,
+         reason: 'forbidden',
+         email: 'wrong@personal.com',
+         message: 'GCS authorization failed (403).',
+         probeUrl: LOADLINE_PARTNER,
+       };
+       await section.model.refresh();
+       await section.model.downloadMissing({interactive: true});
+
+       expect(authErrorBox().hidden).toBe(false);
+       expect(authErrorBox().classList.contains('basic-only')).toBe(false);
+       expect(authErrorBox().textContent).toContain('wrong@personal.com');
+       expect(authErrorBox().textContent)
+           .toContain(`gs://${PARTNER_LOADLINE_BUCKET}`);
+       expect(authErrorBox().querySelector('a')?.getAttribute('href'))
+           .toBe(PARTNER_LOADLINE_ACCESS_FORM_URL);
+       const switchBtn = authErrorBox().querySelector('button')!;
+       expect(switchBtn.textContent).toBe('Switch Google account');
+
+       switchBtn.click();
+       await settle();
+       expect(section.switchAccountCount).toBe(1);
+       expect(authErrorBox().hidden).toBe(true);
+
+       // Missing-scope errors explain the Cloud Storage permission checkbox.
+       section.authFailure = {
+         bucket: PARTNER_LOADLINE_BUCKET,
+         reason: 'missing-scope',
+         email: 'user@oem.com',
+         message: 'Missing scope',
+         probeUrl: LOADLINE_PARTNER,
+       };
+       await section.model.downloadMissing({interactive: true});
+       expect(authErrorBox().hidden).toBe(false);
+       expect(authErrorBox().textContent)
+           .toContain('did not include Cloud Storage access');
+       expect(authErrorBox().querySelector('button')?.textContent)
+           .toBe('Sign in again');
+     });
+
+  it('mirrors non-auth download failures in Basic mode with Retry Download',
+     async () => {
+       const section = new Section();
+       section.failDownloads = true;
+       await section.model.refresh();
+       await section.model.downloadMissing({interactive: true});
+
+       expect(authErrorBox().hidden).toBe(false);
+       expect(authErrorBox().classList.contains('basic-only')).toBe(true);
+       const retryBtn = authErrorBox().querySelector('button')!;
+       expect(retryBtn.textContent).toBe('Retry Download');
+
+       section.failDownloads = false;
+       retryBtn.click();
+       await settle();
+       expect(section.cache.has(PHONE)).toBe(true);
+       expect(authErrorBox().hidden).toBe(true);
+     });
+
   it('fails loudly when an element it needs was renamed', () => {
     const ids = [
       'archive-details-drawer',
@@ -315,6 +446,13 @@ describe('RecordingsView', () => {
       'archive-progress-bar',
       'archive-progress-text',
       'archive-error-box',
+      'wpr-access-notice',
+      'wpr-access-notice-text',
+      'btn-basic-signin-download',
+      'wpr-basic-progress-wrap',
+      'wpr-basic-progress-bar',
+      'wpr-basic-progress-text',
+      'wpr-auth-error',
     ];
     for (const id of ids) {
       loadIndexHtmlBody();

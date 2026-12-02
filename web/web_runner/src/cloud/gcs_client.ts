@@ -243,8 +243,16 @@ async function fetchGcsEndpoint(
   }
 }
 
+/** Cloud Storage bucket holding Crossbench's pre-recorded WPR archives. */
+export const PARTNER_LOADLINE_BUCKET = 'chrome-partner-loadline';
+
+/** One-time access request form for `PARTNER_LOADLINE_BUCKET`. */
+export const PARTNER_LOADLINE_ACCESS_FORM_URL =
+    'https://docs.google.com/forms/d/e/' +
+    '1FAIpQLSdCb1LYPlDEKuOd1lP21yZ9YDEvjq-9W0a5X9k7QxM_YjskzA/viewform';
+
 const KNOWN_AUTH_REQUIRED_BUCKETS = new Set([
-  'chrome-partner-loadline',
+  PARTNER_LOADLINE_BUCKET,
   'chrome-signed',
   'web-power-crossbench-export',
 ]);
@@ -271,6 +279,21 @@ type GcsOperation = 'metadata'|'download'|'upload';
  */
 type GcsFailure = 'unauthorized'|'not-found'|'failed';
 
+/**
+ * Why Cloud Storage refused a request with HTTP 401 or 403:
+ * - `unauthenticated`: missing, invalid or expired credentials (HTTP 401).
+ * - `forbidden`: the signed-in account lacks access to the bucket (HTTP 403).
+ * - `missing-scope`: the token was not granted the Cloud Storage OAuth scope.
+ */
+export type GcsAuthReason = 'unauthenticated'|'forbidden'|'missing-scope';
+
+export interface GcsErrorDetails {
+  bucket?: string;
+  status?: number;
+  authReason?: GcsAuthReason;
+  accountEmail?: string;
+}
+
 function failureForStatus(status: number): GcsFailure {
   if (status === 401 || status === 403) {
     return 'unauthorized';
@@ -280,11 +303,20 @@ function failureForStatus(status: number): GcsFailure {
 
 /** A Cloud Storage request that did not succeed. */
 export class GcsError extends Error {
+  readonly bucket: string;
+  readonly status: number;
+  readonly authReason?: GcsAuthReason;
+  readonly accountEmail: string;
+
   constructor(
       message: string, readonly operation: GcsOperation,
-      readonly failure: GcsFailure) {
+      readonly failure: GcsFailure, details?: GcsErrorDetails) {
     super(message);
     this.name = 'GcsError';
+    this.bucket = details?.bucket ?? '';
+    this.status = details?.status ?? 0;
+    this.authReason = details?.authReason;
+    this.accountEmail = details?.accountEmail ?? '';
   }
 }
 
@@ -309,14 +341,16 @@ export function isGcsNotFoundError(err: unknown): boolean {
 // How Cloud Storage words a token that was not granted a storage scope.
 const INSUFFICIENT_SCOPE_RE =
     /insufficient (?:authentication scopes|permission)/i;
+// Cloud Storage 403 bodies typically start with "<email> does not have ...".
+const GCS_DENIED_ACCOUNT_RE = /^([^\s@]+@[^\s@]+\.[^\s@]+)\s+does not have\b/i;
 
 /**
  * Explains a 401 or 403 with Cloud Storage's own reason. It tells a sign-in
  * that lacks the storage permission apart from an account that has no access
  * to the bucket, which the status code alone does not.
  */
-async function gcsAuthFailureDetail(
-    res: Response, fallback: string): Promise<string> {
+async function gcsAuthFailureInfo(res: Response, fallback: string):
+    Promise<{detail: string; authReason: GcsAuthReason; accountEmail: string}> {
   let reason = '';
   try {
     const message: unknown = (await res.json())?.error?.message;
@@ -325,10 +359,20 @@ async function gcsAuthFailureDetail(
     // No JSON body to quote.
   }
   if (INSUFFICIENT_SCOPE_RE.test(reason)) {
-    return 'The sign-in did not include Cloud Storage access. Sign out, ' +
-        'then sign in again and allow the Cloud Storage permission.';
+    return {
+      detail: 'The sign-in did not include Cloud Storage access. Sign in ' +
+          'again and allow \u201cView your data in Google Cloud ' +
+          'Storage\u201d on Google\u2019s permission screen.',
+      authReason: 'missing-scope',
+      accountEmail: '',
+    };
   }
-  return reason || fallback;
+  const accountMatch = GCS_DENIED_ACCOUNT_RE.exec(reason);
+  return {
+    detail: reason || fallback,
+    authReason: res.status === 401 ? 'unauthenticated' : 'forbidden',
+    accountEmail: accountMatch ? accountMatch[1] : '',
+  };
 }
 
 export async function fetchGcsMetadata(
@@ -343,15 +387,16 @@ export async function fetchGcsMetadata(
   const res = await fetchGcsEndpoint(metaUrl, token);
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) {
-      const detail = await gcsAuthFailureDetail(
+      const {detail, authReason, accountEmail} = await gcsAuthFailureInfo(
           res, 'Ensure you are signed in with an authorized account.');
       throw new GcsError(
           `GCS authorization failed (${res.status}). ${detail}`, 'metadata',
-          'unauthorized');
+          'unauthorized',
+          {bucket, status: res.status, authReason, accountEmail});
     }
     throw new GcsError(
         `Failed to fetch GCS metadata (${res.status}).`, 'metadata',
-        failureForStatus(res.status));
+        failureForStatus(res.status), {bucket, status: res.status});
   }
   const json = await res.json();
   return {
@@ -386,15 +431,16 @@ export async function downloadGcsArchive(
   const res = await fetchGcsEndpoint(mediaUrl, token);
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) {
-      const detail = await gcsAuthFailureDetail(
+      const {detail, authReason, accountEmail} = await gcsAuthFailureInfo(
           res, 'Please sign in or renew your session.');
       throw new GcsError(
           `GCS download authorization error (${res.status}). ${detail}`,
-          'download', 'unauthorized');
+          'download', 'unauthorized',
+          {bucket, status: res.status, authReason, accountEmail});
     }
     throw new GcsError(
         `GCS download failed (${res.status}).`, 'download',
-        failureForStatus(res.status));
+        failureForStatus(res.status), {bucket, status: res.status});
   }
 
   const contentLengthHeader = res.headers.get('Content-Length');
@@ -490,11 +536,15 @@ export async function uploadGcsArchive(
           `GCS upload permission denied (${res.status}). Ensure your Google ` +
               `account has write access to gs://${bucket}/ and read/write ` +
               'OAuth scope is granted.',
-          'upload', 'unauthorized');
+          'upload', 'unauthorized', {
+            bucket,
+            status: res.status,
+            authReason: res.status === 401 ? 'unauthenticated' : 'forbidden',
+          });
     }
     throw new GcsError(
         `GCS upload failed (${res.status} ${res.statusText}).`, 'upload',
-        failureForStatus(res.status));
+        failureForStatus(res.status), {bucket, status: res.status});
   }
 
   return canonicalGsUrl;

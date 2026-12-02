@@ -275,3 +275,48 @@
 .reconnect-buttons {
   display: contents;
 }
+.wpr-access-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sub);
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+.wpr-access-notice-text {
+  flex: 1 1 360px;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--fg-secondary);
+}
+.wpr-access-notice-text a,
+.wpr-auth-error-text a {
+  color: #7dd3fc;
+  text-decoration: underline;
+  font-weight: 600;
+}
+.wpr-access-notice-text code,
+.wpr-auth-error-text code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  background: rgba(15, 23, 42, 0.7);
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #e2e8f0;
+}
+.wpr-auth-error-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wpr-auth-error-text {
+  flex: 1 1 360px;
+  line-height: 1.45;
+}
+.wpr-auth-error-text strong {
+  color: #fecaca;
+}

@@ -9,10 +9,11 @@
  * download. It draws what `RecordingsModel` holds.
  */
 
+import {parseGcsUrl, PARTNER_LOADLINE_ACCESS_FORM_URL, PARTNER_LOADLINE_BUCKET} from '../cloud/gcs_client';
 import {type ArchiveHighlightTone, archiveRowBadgeClass, archiveRowLabel, SIGN_IN_AND_DOWNLOAD_LABEL} from '../model/archive_selection';
-import {type RecordingRow, type RecordingsChange, type RecordingsModel} from '../model/recordings';
+import {type RecordingRow, type RecordingsAuthError, type RecordingsChange, type RecordingsModel} from '../model/recordings';
 
-import {btn, el, requireChild, requireElement, setBanner, setStatusBadge, setVisible} from './dom';
+import {btn, clearAndHide, el, requireChild, requireElement, setBanner, setStatusBadge, setVisible} from './dom';
 
 /** What the view needs from the page around it. */
 export interface RecordingsViewHost {
@@ -25,6 +26,28 @@ export interface RecordingsViewHost {
 }
 
 const TONE_CLASSES = ['tone-ready', 'tone-info', 'tone-warning', 'tone-error'];
+
+function accessRequestFormLink(label: string): HTMLAnchorElement {
+  return el('a', {
+    text: label,
+    attrs: {
+      href: PARTNER_LOADLINE_ACCESS_FORM_URL,
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    },
+  });
+}
+
+function bucketOf(url: string|null): string {
+  if (!url) {
+    return '';
+  }
+  try {
+    return parseGcsUrl(url).bucket;
+  } catch {
+    return '';
+  }
+}
 
 export class RecordingsView {
   // The drawer follows the state of the downloads until the user toggles it.
@@ -43,6 +66,15 @@ export class RecordingsView {
   private readonly progressBar: HTMLDivElement;
   private readonly progressText: HTMLDivElement;
   private readonly errorBox: HTMLDivElement;
+
+  // Basic-mode WPR guidance and Device & Run authorization error recovery.
+  private readonly basicNotice: HTMLDivElement;
+  private readonly basicNoticeText: HTMLSpanElement;
+  private readonly basicSignInButton: HTMLButtonElement;
+  private readonly basicProgressWrap: HTMLDivElement;
+  private readonly basicProgressBar: HTMLDivElement;
+  private readonly basicProgressText: HTMLDivElement;
+  private readonly authErrorBox: HTMLDivElement;
 
   constructor(
       private readonly model: RecordingsModel,
@@ -64,6 +96,19 @@ export class RecordingsView {
     this.progressText = requireElement('archive-progress-text', HTMLDivElement);
     this.errorBox = requireElement('archive-error-box', HTMLDivElement);
 
+    this.basicNotice = requireElement('wpr-access-notice', HTMLDivElement);
+    this.basicNoticeText =
+        requireElement('wpr-access-notice-text', HTMLSpanElement);
+    this.basicSignInButton =
+        requireElement('btn-basic-signin-download', HTMLButtonElement);
+    this.basicProgressWrap =
+        requireElement('wpr-basic-progress-wrap', HTMLDivElement);
+    this.basicProgressBar =
+        requireElement('wpr-basic-progress-bar', HTMLDivElement);
+    this.basicProgressText =
+        requireElement('wpr-basic-progress-text', HTMLDivElement);
+    this.authErrorBox = requireElement('wpr-auth-error', HTMLDivElement);
+
     this.model.subscribe((change) => this.handleModelChanged(change));
   }
 
@@ -78,6 +123,10 @@ export class RecordingsView {
     this.cacheAllButton.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      void this.model.downloadMissing({interactive: true});
+    });
+
+    this.basicSignInButton.addEventListener('click', () => {
       void this.model.downloadMissing({interactive: true});
     });
 
@@ -121,6 +170,8 @@ export class RecordingsView {
     this.cacheAllButton.className = ctaClass;
     this.cacheAllButton.disabled = this.host.isBenchmarkRunning();
 
+    this.renderBasicNotice(pres.needsSignIn);
+
     // The CTA already signs in, so a second sign-in or Renew button next to it
     // would be redundant.
     this.host.setSignInCovered(pres.ctaLabel === SIGN_IN_AND_DOWNLOAD_LABEL);
@@ -132,6 +183,9 @@ export class RecordingsView {
       case 'rows':
         this.renderList();
         this.renderHeader();
+        if (this.model.getError() && !this.model.getAuthError()) {
+          this.renderError();
+        }
         return;
       case 'status':
         this.renderHeader();
@@ -140,9 +194,136 @@ export class RecordingsView {
         this.renderProgress();
         return;
       case 'error':
-        setBanner(this.errorBox, this.model.getError());
+        this.renderError();
+        this.renderHeader();
         return;
     }
+  }
+
+  private renderBasicNotice(needsSignIn: boolean): void {
+    const showNotice = needsSignIn && !this.model.getAuthError();
+    setVisible(this.basicNotice, showNotice);
+    this.basicSignInButton.disabled = this.host.isBenchmarkRunning();
+    if (!showNotice) {
+      return;
+    }
+    const bucket =
+        bucketOf(this.model.probeArchiveUrl()) || PARTNER_LOADLINE_BUCKET;
+    if (bucket === PARTNER_LOADLINE_BUCKET) {
+      this.basicNoticeText.replaceChildren(
+          'Downloads recorded WPR pages from ',
+          el('code', {text: `gs://${PARTNER_LOADLINE_BUCKET}`}),
+          ' (cached once in your browser). First time? ',
+          accessRequestFormLink('Request access (once)'),
+          ', then sign in with that Google account.',
+      );
+      return;
+    }
+    this.basicNoticeText.replaceChildren(
+        'Downloads recorded WPR pages from ',
+        el('code', {text: `gs://${bucket}`}),
+        ' (cached once in your browser). Sign in with an authorized Google ' +
+            'account.',
+    );
+  }
+
+  private renderError(): void {
+    const plainError = this.model.getError();
+    setBanner(this.errorBox, plainError);
+
+    const authError = this.model.getAuthError();
+    if (authError) {
+      this.authErrorBox.classList.remove('basic-only');
+      this.authErrorBox.replaceChildren(this.buildAuthErrorRow(authError));
+      setVisible(this.authErrorBox, true);
+      return;
+    }
+    if (plainError) {
+      // Advanced mode already shows `#archive-error-box` right above Device &
+      // Run, so non-auth download errors only mirror here in Basic mode.
+      this.authErrorBox.classList.add('basic-only');
+      const retryable =
+          this.model.sectionPresentation().ctaLabel === 'Retry Download';
+      this.authErrorBox.replaceChildren(el(
+          'div',
+          {className: 'wpr-auth-error-row'},
+          el('div', {className: 'wpr-auth-error-text', text: plainError}),
+          retryable ?
+              btn('Retry Download',
+                  () => {
+                    if (!this.host.isBenchmarkRunning()) {
+                      void this.model.downloadMissing({interactive: true});
+                    }
+                  },
+                  'btn btn-sm') :
+              null,
+          ));
+      setVisible(this.authErrorBox, true);
+      return;
+    }
+    this.authErrorBox.classList.remove('basic-only');
+    clearAndHide(this.authErrorBox);
+  }
+
+  private buildAuthErrorRow(authError: RecordingsAuthError): HTMLElement {
+    const isMissingScope = authError.reason === 'missing-scope';
+    const buttonLabel =
+        isMissingScope ? 'Sign in again' : 'Switch Google account';
+    return el(
+        'div',
+        {className: 'wpr-auth-error-row'},
+        el('div', {className: 'wpr-auth-error-text'},
+           ...this.buildAuthErrorMessage(authError)),
+        btn(buttonLabel,
+            () => {
+              void this.model.switchAccount();
+            },
+            'btn btn-sm'),
+    );
+  }
+
+  private buildAuthErrorMessage(authError: RecordingsAuthError): Node[] {
+    if (authError.reason === 'missing-scope') {
+      return [
+        el('strong', {
+          text: 'The Google sign-in did not include Cloud Storage access.',
+        }),
+        document.createTextNode(
+            ' Click Sign in again, and on Google\u2019s permission screen ' +
+            'check \u201cView your data in Google Cloud Storage\u201d before ' +
+            'clicking Continue.'),
+      ];
+    }
+    const who = authError.email || 'This Google account';
+    if (authError.bucket === PARTNER_LOADLINE_BUCKET) {
+      return [
+        el('strong', {text: who}),
+        document.createTextNode(
+            ' doesn\u2019t have access to the WPR ' +
+            'recordings ('),
+        el('code', {text: `gs://${PARTNER_LOADLINE_BUCKET}`}),
+        document.createTextNode(
+            '). If you have access under a different Google account, switch ' +
+            'accounts; otherwise submit the '),
+        accessRequestFormLink('access request form'),
+        document.createTextNode(' once first.'),
+      ];
+    }
+    if (authError.bucket) {
+      return [
+        el('strong', {text: who}),
+        document.createTextNode(' doesn\u2019t have read access to '),
+        el('code', {text: `gs://${authError.bucket}`}),
+        document.createTextNode(
+            '. Switch to an authorized Google account and try again.'),
+      ];
+    }
+    return [
+      el('strong', {text: who}),
+      document.createTextNode(
+          ' does not have access to download the required archive. Switch to ' +
+          'an authorized Google account and try again.'),
+    ];
   }
 
   private setDrawerTone(tone: ArchiveHighlightTone): void {
@@ -221,10 +402,13 @@ export class RecordingsView {
   private renderProgress(): void {
     const progress = this.model.getProgress();
     setVisible(this.progressWrap, progress !== null);
+    setVisible(this.basicProgressWrap, progress !== null);
     if (!progress) {
       return;
     }
     this.progressText.textContent = progress.label;
     this.progressBar.style.width = `${progress.percent}%`;
+    this.basicProgressText.textContent = progress.label;
+    this.basicProgressBar.style.width = `${progress.percent}%`;
   }
 }

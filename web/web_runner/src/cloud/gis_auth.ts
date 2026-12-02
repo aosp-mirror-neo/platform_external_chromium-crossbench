@@ -15,8 +15,7 @@
  * - Manually pasted `gcloud auth print-access-token` bearer tokens remain
  *   strictly in memory for the current tab lifetime.
  * - Tokens are never logged or placed in URL query strings (except Google's
- *   official `oauth2/v3/tokeninfo` and `oauth2.googleapis.com/revoke` HTTPS
- *   POST/GET endpoints).
+ *   official `oauth2.googleapis.com/revoke` HTTPS POST endpoint on Sign Out).
  * - Separate `download` vs `upload` slots allow switching the GCS upload
  *   account/token without clobbering the WPR archive download session.
  */
@@ -58,22 +57,31 @@ export const GCS_READWRITE_SCOPE =
     'https://www.googleapis.com/auth/devstorage.read_write';
 const GCS_FULL_CONTROL_SCOPE =
     'https://www.googleapis.com/auth/devstorage.full_control';
-/**
- * Identity scopes requested alongside the storage scope. Without them Google's
- * `tokeninfo` omits `sub` and `email`, so `Renew` has no `login_hint` and the
- * status badge has no email.
- */
-const OAUTH_IDENTITY_SCOPES: ReadonlyArray<string> = ['openid', 'email'];
 
-/** Appends the identity scopes to `scope` unless already present. */
-export function withIdentityScopes(scope: string): string {
-  const parts = scope.split(/\s+/).filter(Boolean);
-  for (const identityScope of OAUTH_IDENTITY_SCOPES) {
-    if (!parts.includes(identityScope)) {
-      parts.push(identityScope);
-    }
+/**
+ * True when `grantedScope` includes a Cloud Storage scope at least as broad
+ * as what `requestedScope` asked for. Returns true when `grantedScope` is
+ * omitted so downstream checks (such as the GCS probe) decide.
+ */
+export function hasGrantedStorageScope(
+    requestedScope: string, grantedScope?: string): boolean {
+  if (!grantedScope || !grantedScope.trim()) {
+    return true;
   }
-  return parts.join(' ');
+  const requested = new Set(requestedScope.split(/\s+/).filter(Boolean));
+  const granted = new Set(grantedScope.split(/\s+/).filter(Boolean));
+  if (requested.has(GCS_FULL_CONTROL_SCOPE)) {
+    return granted.has(GCS_FULL_CONTROL_SCOPE);
+  }
+  if (requested.has(GCS_READWRITE_SCOPE)) {
+    return granted.has(GCS_READWRITE_SCOPE) ||
+        granted.has(GCS_FULL_CONTROL_SCOPE);
+  }
+  if (requested.has(GCS_READONLY_SCOPE)) {
+    return granted.has(GCS_READONLY_SCOPE) ||
+        granted.has(GCS_READWRITE_SCOPE) || granted.has(GCS_FULL_CONTROL_SCOPE);
+  }
+  return true;
 }
 
 const envClientId = typeof import.meta !== 'undefined' ?
@@ -276,28 +284,8 @@ export function getAuthStatus(target: GisAuthTarget = 'download'):
   };
 }
 
-export async function fetchTokenIdentity(token: string):
-    Promise<{email?: string; loginHint?: string}> {
-  if (!token?.trim()) {
-    return {};
-  }
-  try {
-    const url = 'https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=' +
-        encodeURIComponent(token.trim());
-    const res = await fetch(url);
-    if (!res.ok) {
-      return {};
-    }
-    const data = await res.json();
-    const email =
-        typeof data?.email === 'string' && data.email ? data.email : undefined;
-    const loginHint =
-        typeof data?.sub === 'string' && data.sub ? data.sub : undefined;
-    return {email, loginHint};
-  } catch {
-    return {};
-  }
-}
+/** Why `/auth.html` was opened; controls its explanation copy. */
+export type GisAuthPopupContext = 'wpr'|'upload';
 
 /**
  * Opens `/auth.html` (configured with COOP: same-origin-allow-popups) and
@@ -311,11 +299,19 @@ export function signInWithGooglePopup(options?: {
   target?: GisAuthTarget;
   prompt?: string;
   loginHint?: string;
+  context?: GisAuthPopupContext;
+  /**
+   * Optional `gs://` archive URL to verify read access against inside
+   * `/auth.html` before persisting the session and closing the popup.
+   */
+  probeUrl?: string;
 }): Promise<GisAuthSession> {
   const target: GisAuthTarget = options?.target || 'download';
-  const scope = withIdentityScopes(
-      options?.scope ||
-      (target === 'upload' ? GCS_READWRITE_SCOPE : GCS_READONLY_SCOPE));
+  // Request only a single Cloud Storage scope (no `openid`/`email` sign-in
+  // scopes) so Google shows a one-step consent screen without granular
+  // unchecked permission checkboxes.
+  const scope = options?.scope ||
+      (target === 'upload' ? GCS_READWRITE_SCOPE : GCS_READONLY_SCOPE);
   const clientId = options?.clientId || DEFAULT_OAUTH_CLIENT_ID;
   const timeoutMs = options?.timeoutMs ?? 120_000;
   const prompt = options?.prompt ?? OAUTH_PROMPT;
@@ -323,6 +319,9 @@ export function signInWithGooglePopup(options?: {
   const loginHint =
       options?.loginHint ?? (prompt === '' ? existing?.loginHint || '' : '');
   const email = prompt === '' ? existing?.email || '' : '';
+  const context: GisAuthPopupContext|undefined =
+      options?.context ?? (target === 'upload' ? 'upload' : undefined);
+  const probeUrl = options?.probeUrl?.trim() || '';
 
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined' ||
@@ -343,6 +342,12 @@ export function signInWithGooglePopup(options?: {
     }
     if (email) {
       params.set('email', email);
+    }
+    if (context) {
+      params.set('context', context);
+    }
+    if (probeUrl.startsWith('gs://')) {
+      params.set('probe_url', probeUrl);
     }
     const width = 460;
     const height = 420;

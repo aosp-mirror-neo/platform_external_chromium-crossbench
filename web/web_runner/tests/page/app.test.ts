@@ -647,4 +647,135 @@ describe('Web Runner page', () => {
            .querySelector<HTMLElement>('[data-theme="tonal"]')!.click();
        expect(byId('app-container').getAttribute('data-theme')).toBe('tonal');
      });
+
+  it('guides a first-time Basic-mode visitor to request WPR access and sign ' +
+         'in',
+     async () => {
+       const {cache} = fakeArchiveStore();
+       const signIn = vi.spyOn(gisAuth, 'signInWithGooglePopup')
+                          .mockImplementation(async () => storeSession());
+       await startApp();
+
+       // Before signing in or connecting a device, Basic mode shows the WPR
+       // access notice with the one-time form link inside Device & Run.
+       expect(isShown('wpr-access-notice')).toBe(true);
+       const formLink = byId('wpr-access-notice').querySelector('a');
+       expect(formLink?.getAttribute('href'))
+           .toBe(gcsClient.PARTNER_LOADLINE_ACCESS_FORM_URL);
+
+       // Switching to a benchmark without WPR recordings hides the notice.
+       await selectJetStream();
+       expect(isShown('wpr-access-notice')).toBe(false);
+
+       // Back on LoadLine 2, clicking Sign in & Download opens the WPR popup
+       // with the archive probe URL, caches the recording, and hides the
+       // notice.
+       byId('benchmark-suite-tabs')
+           .querySelector<HTMLElement>(
+               '[data-suite-select="loadline"]')!.click();
+       await settle();
+       expect(isShown('wpr-access-notice')).toBe(true);
+
+       byId('btn-basic-signin-download').click();
+       await settle(10);
+       expect(signIn).toHaveBeenCalledWith({
+         scope: gisAuth.GCS_READONLY_SCOPE,
+         context: 'wpr',
+         probeUrl: RECORDING_URL,
+       });
+       expect(cache.has(RECORDING_URL)).toBe(true);
+       expect(isShown('wpr-access-notice')).toBe(false);
+     });
+
+  it('lets a Basic-mode user recover from a wrong-account 403 by switching ' +
+         'Google accounts',
+     async () => {
+       const cache = new Map<string, gcsClient.CachedGcsArchive>();
+       vi.spyOn(gcsClient, 'getCachedGcsArchive')
+           .mockImplementation(async (url) => cache.get(url) ?? null);
+       vi.spyOn(gcsClient, 'deleteCachedGcsArchive')
+           .mockImplementation(async (url) => {
+             cache.delete(url);
+           });
+       vi.spyOn(gcsClient, 'downloadGcsArchive')
+           .mockImplementation(async (url, token) => {
+             if (token === 'wrong-account-token') {
+               throw new gcsClient.GcsError(
+                   'GCS authorization failed (403). wrong@personal.com does ' +
+                       'not have storage.objects.get access.',
+                   'metadata', 'unauthorized', {
+                     bucket: gcsClient.PARTNER_LOADLINE_BUCKET,
+                     status: 403,
+                     authReason: 'forbidden',
+                     accountEmail: 'wrong@personal.com',
+                   });
+             }
+             const archive = {
+               url,
+               filename: 'phone.wprgo',
+               md5Hash: 'md5',
+               size: 3,
+               data: new Uint8Array([1, 2, 3]),
+             } as gcsClient.CachedGcsArchive;
+             cache.set(url, archive);
+             return archive;
+           });
+
+       const signIn = vi.spyOn(gisAuth, 'signInWithGooglePopup')
+                          .mockImplementation(async () => {
+                            const session: gisAuth.GisAuthSession = {
+                              accessToken: 'allowed-account-token',
+                              tokenType: 'Bearer',
+                              expiresAt: Date.now() + 3600_000,
+                              scope: gisAuth.GCS_READONLY_SCOPE,
+                            };
+                            gisAuth.setStoredSession(session);
+                            return session;
+                          });
+
+       // Start already signed in with an unauthorized single-scope session
+       // (no email on the token; the banner must read it from the 403 body).
+       gisAuth.setStoredSession({
+         accessToken: 'wrong-account-token',
+         tokenType: 'Bearer',
+         expiresAt: Date.now() + 3600_000,
+         scope: gisAuth.GCS_READONLY_SCOPE,
+       });
+       await startApp();
+       await connectDevice();
+
+       pressRun();
+       await settle(10);
+
+       // Device & Run explains the 403 and offers Switch Google account.
+       expect(byId('run-progress-status').textContent)
+           .toBe('Authorization failed (see banner above)');
+       expect(isShown('wpr-auth-error')).toBe(true);
+       const authBanner = byId('wpr-auth-error');
+       expect(authBanner.textContent).toContain('wrong@personal.com');
+       expect(authBanner.querySelector('a')?.getAttribute('href'))
+           .toBe(gcsClient.PARTNER_LOADLINE_ACCESS_FORM_URL);
+       const switchBtn = authBanner.querySelector('button')!;
+       expect(switchBtn.textContent).toBe('Switch Google account');
+
+       // Switching signs out the bad account, signs in the allowed one,
+       // downloads the archive, and clears the error banner.
+       switchBtn.click();
+       await vi.waitFor(
+           () => expect(cache.has(RECORDING_URL)).toBe(true), 5000);
+       await settle();
+       expect(signIn).toHaveBeenCalledWith({
+         scope: gisAuth.GCS_READONLY_SCOPE,
+         context: 'wpr',
+         probeUrl: RECORDING_URL,
+       });
+       expect(isShown('wpr-auth-error')).toBe(false);
+       expect(gisAuth.getEffectiveAccessToken()).toBe('allowed-account-token');
+
+       // Pressing Run now completes cleanly.
+       pressRun();
+       await settle(10);
+       expect(worker.benchmarkRuns.length).toBe(1);
+       expect(byId('run-progress-status').textContent).toBe('Completed');
+     });
 });

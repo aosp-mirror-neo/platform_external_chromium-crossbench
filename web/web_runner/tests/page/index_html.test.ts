@@ -119,6 +119,13 @@ describe('index.html', () => {
        expect(step3.querySelector('#btn-disconnect')).not.toBeNull();
        expect(step3.querySelector('#btn-run-benchmark')).not.toBeNull();
        expect(step3.querySelector('#run-confirm')).not.toBeNull();
+       for (const id
+                of ['wpr-access-notice', 'wpr-basic-progress-wrap',
+                    'wpr-auth-error']) {
+         const elem = step3.querySelector<HTMLElement>(`#${id}`);
+         expect(elem).not.toBeNull();
+         expect(elem?.hidden).toBe(true);
+       }
 
        const flagsDrawer = document.getElementById('flags-drawer')!;
        for (const id

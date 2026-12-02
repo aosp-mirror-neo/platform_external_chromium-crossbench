@@ -8,11 +8,12 @@
  * the Google sign-in, with `RecordingsView` drawing it.
  */
 
-import {bucketRequiresOAuth, deleteCachedGcsArchive, downloadGcsArchive, fetchGcsMetadata, getCachedGcsArchive, isGcsAuthError} from '../cloud/gcs_client';
-import {GCS_READONLY_SCOPE, getEffectiveAccessToken, signInWithGooglePopup} from '../cloud/gis_auth';
+import {bucketRequiresOAuth, deleteCachedGcsArchive, downloadGcsArchive, fetchGcsMetadata, GcsError, getCachedGcsArchive, isGcsAuthError, parseGcsUrl} from '../cloud/gcs_client';
+import {GCS_READONLY_SCOPE, getAuthStatus, getEffectiveAccessToken, signInWithGooglePopup, signOutGoogleSession} from '../cloud/gis_auth';
 import {type BenchmarkArchiveRef} from '../model/catalog';
-import {RecordingsModel} from '../model/recordings';
+import {type RecordingsAuthError, RecordingsModel} from '../model/recordings';
 import {type LogHandler} from '../protocol/worker_protocol';
+import {errorMessage} from '../util/errors';
 
 import {RecordingsView} from './recordings_view';
 
@@ -23,6 +24,28 @@ interface RecordingsHost {
   refreshAuthUi(): void;
   setSignInCovered(isCovered: boolean): void;
   requiredArchives(): BenchmarkArchiveRef[];
+}
+
+function bucketFromUrl(url: string): string {
+  try {
+    return parseGcsUrl(url).bucket;
+  } catch {
+    return '';
+  }
+}
+
+function describeGcsAuthError(error: unknown, url: string): RecordingsAuthError|
+    null {
+  if (!isGcsAuthError(error) || !(error instanceof GcsError)) {
+    return null;
+  }
+  return {
+    bucket: error.bucket || bucketFromUrl(url),
+    reason: error.authReason ?? 'forbidden',
+    email: error.accountEmail || getAuthStatus('download').email || '',
+    message: errorMessage(error),
+    probeUrl: url,
+  };
 }
 
 export class RecordingsController {
@@ -48,7 +71,20 @@ export class RecordingsController {
           isAuthError: (error) => isGcsAuthError(error),
           requiresSignIn: (url) => bucketRequiresOAuth(url),
           accessToken: () => getEffectiveAccessToken(),
-          signIn: () => signInWithGooglePopup({scope: GCS_READONLY_SCOPE}),
+          signIn: (probeUrl) => signInWithGooglePopup({
+            scope: GCS_READONLY_SCOPE,
+            context: 'wpr',
+            probeUrl,
+          }),
+          switchAccount: (probeUrl) => {
+            signOutGoogleSession('download');
+            return signInWithGooglePopup({
+              scope: GCS_READONLY_SCOPE,
+              context: 'wpr',
+              probeUrl,
+            });
+          },
+          describeAuthError: (error, url) => describeGcsAuthError(error, url),
         });
     this.view = new RecordingsView(this.model, host);
   }
@@ -66,6 +102,16 @@ export class RecordingsController {
   /** True when the next run must sign in before it can fetch an archive. */
   needsSignInToDownload(): boolean {
     return this.model.needsSignInToDownload();
+  }
+
+  /** A representative archive URL to probe during sign-in, or null. */
+  probeArchiveUrl(): string|null {
+    return this.model.probeArchiveUrl();
+  }
+
+  /** Clears any displayed authorization error before starting a new run. */
+  clearAuthError(): void {
+    this.model.clearAuthError();
   }
 
   /** Retries what a missing or changed sign-in had blocked. */

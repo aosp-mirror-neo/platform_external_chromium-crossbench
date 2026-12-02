@@ -4,7 +4,7 @@
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
-import {clearAllAuthTokens, fetchTokenIdentity, GCS_READONLY_SCOPE, GCS_READWRITE_SCOPE, getAuthStatus, getEffectiveAccessToken, GIS_STORAGE_KEYS, setManualAccessToken, setStoredSession, signInWithGooglePopup, signOutGoogleSession, withIdentityScopes} from '../../../src/cloud/gis_auth';
+import {clearAllAuthTokens, GCS_READONLY_SCOPE, GCS_READWRITE_SCOPE, getAuthStatus, getEffectiveAccessToken, GIS_STORAGE_KEYS, hasGrantedStorageScope, setManualAccessToken, setStoredSession, signInWithGooglePopup, signOutGoogleSession} from '../../../src/cloud/gis_auth';
 
 describe('GIS Persistent Auth', () => {
   afterEach(() => {
@@ -12,42 +12,18 @@ describe('GIS Persistent Auth', () => {
     localStorage.clear();
   });
 
-  it('extracts sub loginHint and email from oauth2/v3/tokeninfo', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch')
-                         .mockResolvedValueOnce(new Response(
-                             JSON.stringify({
-                               sub: '107691503500061507151',
-                               email: 'alice@google.com',
-                             }),
-                             {status: 200}));
-    const id = await fetchTokenIdentity('gcs-token');
-    expect(fetchSpy).toHaveBeenCalledWith(
-        'https://www.googleapis.com/oauth2/v3/tokeninfo?' +
-        'access_token=gcs-token');
-    expect(id).toEqual({
-      loginHint: '107691503500061507151',
-      email: 'alice@google.com',
-    });
-    fetchSpy.mockRestore();
-  });
-
-  it('returns no identity when tokeninfo lacks sub and email', async () => {
-    // Google omits both fields for tokens without identity scopes.
-    const fetchSpy =
-        vi.spyOn(globalThis, 'fetch')
-            .mockResolvedValueOnce(new Response(
-                JSON.stringify({scope: GCS_READONLY_SCOPE}), {status: 200}));
-    expect(await fetchTokenIdentity('gcs-only-token')).toEqual({
-      loginHint: undefined,
-      email: undefined,
-    });
-    fetchSpy.mockRestore();
-  });
-
-  it('appends identity scopes exactly once', () => {
-    const expected = `${GCS_READONLY_SCOPE} openid email`;
-    expect(withIdentityScopes(GCS_READONLY_SCOPE)).toBe(expected);
-    expect(withIdentityScopes(expected)).toBe(expected);
+  it('checks whether Google granted the requested Cloud Storage scope', () => {
+    expect(hasGrantedStorageScope(GCS_READONLY_SCOPE, 'openid email'))
+        .toBe(false);
+    expect(hasGrantedStorageScope(GCS_READONLY_SCOPE, GCS_READONLY_SCOPE))
+        .toBe(true);
+    expect(hasGrantedStorageScope(GCS_READONLY_SCOPE, GCS_READWRITE_SCOPE))
+        .toBe(true);
+    expect(hasGrantedStorageScope(GCS_READWRITE_SCOPE, GCS_READONLY_SCOPE))
+        .toBe(false);
+    expect(hasGrantedStorageScope(GCS_READWRITE_SCOPE, GCS_READWRITE_SCOPE))
+        .toBe(true);
+    expect(hasGrantedStorageScope(GCS_READONLY_SCOPE, undefined)).toBe(true);
   });
 
   it('persists GIS OAuth sessions in localStorage across reloads while ' +
@@ -228,11 +204,84 @@ describe('GIS Persistent Auth', () => {
        // skip Google's "Choose an account" chooser.
        expect(renewParams.get('prompt')).toBe('');
        expect(renewParams.get('login_hint')).toBe('107691503500061507151');
-       expect(renewParams.get('scope'))
-           .toBe(`${GCS_READONLY_SCOPE} openid email`);
+       // Only the single storage scope is requested (no openid/email), so
+       // Google shows a one-step consent screen without granular checkboxes.
+       expect(renewParams.get('scope')).toBe(GCS_READONLY_SCOPE);
        // Switch Account / initial Sign-In uses select_account without forcing a
        // login_hint.
        expect(defaultParams.get('prompt')).toBe('select_account');
        expect(defaultParams.get('login_hint')).toBeNull();
+       expect(defaultParams.get('scope')).toBe(GCS_READONLY_SCOPE);
+     });
+
+  it('forwards context and gs:// probeUrl to /auth.html and defaults upload ' +
+         'context',
+     async () => {
+       const peers =
+           new Set<{onmessage: ((e: {data: unknown}) => void) | null}>();
+       class FakeBroadcastChannel {
+         onmessage: ((e: {data: unknown}) => void)|null = null;
+         constructor(readonly name: string) {
+           peers.add(this);
+         }
+         postMessage(data: unknown): void {
+           for (const peer of peers) {
+             if (peer !== this) {
+               peer.onmessage?.({data});
+             }
+           }
+         }
+         close(): void {
+           peers.delete(this);
+         }
+       }
+       vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+
+       const openedUrls: string[] = [];
+       const sender = new FakeBroadcastChannel('crossbench_gis_auth_v1');
+       const openSpy = vi.spyOn(window, 'open').mockImplementation((url) => {
+         openedUrls.push(String(url));
+         queueMicrotask(() => {
+           sender.postMessage({
+             type: 'GIS_AUTH_SUCCESS',
+             session: {
+               accessToken: 'tok',
+               tokenType: 'Bearer',
+               expiresAt: Date.now() + 3600_000,
+               scope: GCS_READONLY_SCOPE,
+               email: 'user@example.com',
+             },
+           });
+         });
+         return {} as Window;
+       });
+
+       try {
+         await signInWithGooglePopup({
+           context: 'wpr',
+           probeUrl: 'gs://chrome-partner-loadline/archive.wprgo',
+         });
+         await signInWithGooglePopup({
+           target: 'upload',
+           probeUrl: 'https://evil.example/not-gcs',
+         });
+       } finally {
+         sender.close();
+         openSpy.mockRestore();
+         vi.unstubAllGlobals();
+       }
+
+       const wprParams =
+           new URL(openedUrls[0], 'https://example.com').searchParams;
+       expect(wprParams.get('context')).toBe('wpr');
+       expect(wprParams.get('probe_url'))
+           .toBe('gs://chrome-partner-loadline/archive.wprgo');
+       expect(wprParams.get('scope')).toBe(GCS_READONLY_SCOPE);
+
+       const uploadParams =
+           new URL(openedUrls[1], 'https://example.com').searchParams;
+       expect(uploadParams.get('context')).toBe('upload');
+       expect(uploadParams.get('probe_url')).toBeNull();
+       expect(uploadParams.get('scope')).toBe(GCS_READWRITE_SCOPE);
      });
 });

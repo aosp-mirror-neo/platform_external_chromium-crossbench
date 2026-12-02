@@ -9,7 +9,7 @@
  * status and actions sit side by side.
  */
 
-import {getAuthStatus, type GisAuthStatus, type GisAuthTarget, setManualAccessToken, signInWithGooglePopup, signOutGoogleSession} from '../cloud/gis_auth';
+import {getAuthStatus, type GisAuthPopupContext, type GisAuthStatus, type GisAuthTarget, setManualAccessToken, signInWithGooglePopup, signOutGoogleSession} from '../cloud/gis_auth';
 import {type LogHandler} from '../protocol/worker_protocol';
 import {errorMessage} from '../util/errors';
 
@@ -31,6 +31,8 @@ interface GisAuthControlSpec {
   saveManualBtnId: string;
   signInLabel: string;
   contextLabel: string;
+  popupContext?: GisAuthPopupContext;
+  probeUrl?: () => string | null;
   onChanged: () => void;
   onSignOut?: () => void;
   onLog: LogHandler;
@@ -98,10 +100,24 @@ export class GisAuthControlGroup {
         'click', () => this.applyManualToken());
   }
 
+  private popupExtraOptions():
+      {context?: GisAuthPopupContext; probeUrl?: string;} {
+    const extra: {context?: GisAuthPopupContext; probeUrl?: string} = {};
+    if (this.spec.popupContext) {
+      extra.context = this.spec.popupContext;
+    }
+    const probeUrl = this.spec.probeUrl?.();
+    if (probeUrl) {
+      extra.probeUrl = probeUrl;
+    }
+    return extra;
+  }
+
   private async renew(): Promise<void> {
     const {target, scope, contextLabel, onChanged, onLog} = this.spec;
     try {
-      const session = await signInWithGooglePopup({scope, target, prompt: ''});
+      const session = await signInWithGooglePopup(
+          {scope, target, prompt: '', ...this.popupExtraOptions()});
       onChanged();
       const who = session.email ? ` as ${session.email}` : '';
       onLog(
@@ -117,7 +133,8 @@ export class GisAuthControlGroup {
   private async signIn(): Promise<void> {
     const {target, scope, contextLabel, onChanged, onLog} = this.spec;
     try {
-      const session = await signInWithGooglePopup({scope, target});
+      const session = await signInWithGooglePopup(
+          {scope, target, ...this.popupExtraOptions()});
       onChanged();
       const who = session.email ? ` as ${session.email}` : '';
       onLog(`Signed in for ${contextLabel}${who}.`, 'success', 'system');

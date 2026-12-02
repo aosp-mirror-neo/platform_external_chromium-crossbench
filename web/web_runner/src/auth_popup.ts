@@ -8,7 +8,8 @@
  * BroadcastChannel.
  */
 
-import {DEFAULT_OAUTH_CLIENT_ID, fetchTokenIdentity, GCS_READONLY_SCOPE, GIS_BROADCAST_CHANNEL_NAME, type GisAuthSession, type GisTokenResponse, OAUTH_PROMPT,} from './cloud/gis_auth';
+import {fetchGcsMetadata, GcsError, isGcsAuthError, parseGcsUrl, PARTNER_LOADLINE_ACCESS_FORM_URL, PARTNER_LOADLINE_BUCKET} from './cloud/gcs_client';
+import {DEFAULT_OAUTH_CLIENT_ID, GCS_READONLY_SCOPE, GCS_READWRITE_SCOPE, GIS_BROADCAST_CHANNEL_NAME, type GisAuthPopupContext, type GisAuthSession, type GisTokenResponse, hasGrantedStorageScope, OAUTH_PROMPT,} from './cloud/gis_auth';
 import {el, requireChild, requireElement, setBanner, setVisible} from './ui/dom';
 import {errorMessage} from './util/errors';
 
@@ -66,6 +67,158 @@ function isClosePopupMessage(data: unknown): boolean {
       data.type === 'GIS_AUTH_CLOSE_POPUP';
 }
 
+/** Validates the `context` query param against the fixed allowlist. */
+function parsePopupContext(raw: string|null): GisAuthPopupContext|null {
+  if (raw === 'wpr' || raw === 'upload') {
+    return raw;
+  }
+  return null;
+}
+
+/**
+ * Validates `probe_url` as a well-formed `gs://bucket/object` URL with no
+ * traversal segments. `fetchGcsMetadata` always sends requests strictly to
+ * `https://storage.googleapis.com`.
+ */
+function parseSafeProbeUrl(raw: string|null): {url: string; bucket: string}|
+    null {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    const parsed = parseGcsUrl(trimmed);
+    if (parsed.bucket === '.' || parsed.bucket === '..' ||
+        parsed.objectName.split('/').includes('..')) {
+      return null;
+    }
+    return {url: trimmed, bucket: parsed.bucket};
+  } catch {
+    return null;
+  }
+}
+
+function accessRequestFormLink(label: string): HTMLAnchorElement {
+  return el('a', {
+    text: label,
+    attrs: {
+      href: PARTNER_LOADLINE_ACCESS_FORM_URL,
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    },
+  });
+}
+
+function applyInitialCopy(
+    elements: {
+      heading: HTMLHeadingElement; statusText: HTMLDivElement;
+      accessNote: HTMLDivElement;
+      btnSignin: HTMLButtonElement;
+    },
+    options: {
+      isRenew: boolean; email: string; context: GisAuthPopupContext | null;
+      probeBucket: string;
+    }): void {
+  const {heading, statusText, accessNote, btnSignin} = elements;
+  if (options.isRenew) {
+    const who = options.email ? ` for ${options.email}` : '';
+    heading.textContent = 'Renew Google Session';
+    statusText.textContent =
+        `Click below (or press Enter) to refresh your 60-minute session${who}.`;
+    btnSignin.textContent = 'Renew Session';
+    setVisible(accessNote, false);
+    return;
+  }
+  if (options.context === 'wpr') {
+    const bucket = options.probeBucket || PARTNER_LOADLINE_BUCKET;
+    heading.textContent = 'Sign in for WPR Recordings';
+    statusText.replaceChildren(
+        'This benchmark replays recorded web pages from ',
+        el('code', {text: `gs://${bucket}`}),
+        '. Archives are cached locally in your browser so you only download ' +
+            'them once.',
+    );
+    if (bucket === PARTNER_LOADLINE_BUCKET) {
+      accessNote.replaceChildren(
+          el('strong', {text: 'First time?'}),
+          ' Submit the ',
+          accessRequestFormLink('access request form'),
+          ' once, then sign in below using that ',
+          el('strong', {text: 'same Google account'}),
+          '.',
+      );
+      setVisible(accessNote, true);
+    } else {
+      setVisible(accessNote, false);
+    }
+    return;
+  }
+  if (options.context === 'upload') {
+    heading.textContent = 'Sign in to Upload Results';
+    statusText.textContent =
+        'Authorize Google Cloud Storage write access to upload benchmark ' +
+        'results.';
+    setVisible(accessNote, false);
+    return;
+  }
+  setVisible(accessNote, false);
+}
+
+function buildProbeAuthErrorNodes(
+    err: GcsError, email: string, fallbackBucket: string,
+    requestsWrite: boolean): Node[] {
+  if (err.authReason === 'missing-scope') {
+    const boxLabel = requestsWrite ?
+        'the Google Cloud Storage permission box' :
+        'the box \u201cView your data in Google Cloud Storage\u201d';
+    return [
+      el('strong', {
+        text: 'Your sign-in did not include Google Cloud Storage access.',
+      }),
+      el('div', {
+        text: `Click Try again, and on Google\u2019s permission screen check ` +
+            `${boxLabel} before clicking Continue.`,
+      }),
+    ];
+  }
+  const bucket = err.bucket || fallbackBucket;
+  const who = email || 'This Google account';
+  if (bucket === PARTNER_LOADLINE_BUCKET) {
+    return [
+      el('strong', {text: who}),
+      document.createTextNode(' doesn\u2019t have access to '),
+      el('code', {text: `gs://${PARTNER_LOADLINE_BUCKET}`}),
+      document.createTextNode('.'),
+      el(
+          'ul',
+          null,
+          el('li', {
+            text: 'Signed in with the wrong account? Pick another below.',
+          }),
+          el(
+              'li',
+              null,
+              'Haven\u2019t requested access yet? Fill out the ',
+              accessRequestFormLink('access request form'),
+              ' once first.',
+              ),
+          ),
+    ];
+  }
+  return [
+    el('strong', {text: who}),
+    document.createTextNode(
+        bucket ? ' doesn\u2019t have read access to ' :
+                 ' doesn\u2019t have access to this archive.'),
+    ...(bucket ?
+            [
+              el('code', {text: `gs://${bucket}`}), document.createTextNode('.')
+            ] :
+            []),
+    el('div', {text: 'Pick an authorized Google account below.'}),
+  ];
+}
+
 function initAuthPopupPage(): void {
   const params = new URLSearchParams(window.location.search);
   const clientId = params.get('client_id') || DEFAULT_OAUTH_CLIENT_ID;
@@ -73,21 +226,26 @@ function initAuthPopupPage(): void {
   const promptVal = params.get('prompt') ?? OAUTH_PROMPT;
   const loginHint = params.get('login_hint') || '';
   const email = params.get('email') || '';
+  const context = parsePopupContext(params.get('context'));
+  const probe = parseSafeProbeUrl(params.get('probe_url'));
   const isRenew = promptVal === '';
+  const requestsWrite = scope.split(/\s+/).includes(GCS_READWRITE_SCOPE);
 
   const heading = requireChild(document, '.card h3', HTMLHeadingElement);
   const statusText = requireElement('status-text', HTMLDivElement);
+  const accessNote = requireElement('access-note', HTMLDivElement);
   const errorText = requireElement('error-text', HTMLDivElement);
   const spinner = requireElement('loading-spinner', HTMLDivElement);
   const btnSignin = requireElement('btn-signin', HTMLButtonElement);
 
-  if (isRenew) {
-    const who = email ? ` for ${email}` : '';
-    heading.textContent = 'Renew Google Session';
-    statusText.textContent =
-        `Click below (or press Enter) to refresh your 60-minute session${who}.`;
-    btnSignin.textContent = 'Renew Session';
-  }
+  applyInitialCopy(
+      {heading, statusText, accessNote, btnSignin},
+      {isRenew, email, context, probeBucket: probe?.bucket ?? ''});
+
+  // Retries after a 403 probe switch to an account/consent prompt even if the
+  // popup originally opened as a silent renewal for a hinted account.
+  let activePrompt = promptVal;
+  let activeLoginHint = loginHint;
 
   let authCompleted = false;
   const channel = typeof BroadcastChannel !== 'undefined' ?
@@ -128,8 +286,28 @@ function initAuthPopupPage(): void {
     setVisible(btnSignin, true);
     btnSignin.disabled = false;
     setBanner(errorText, msg);
+    setVisible(statusText, true);
     statusText.textContent =
         'Sign-in incomplete. Click the button below to try again.';
+  };
+
+  const showProbeAuthError = (err: GcsError, accountEmail: string) => {
+    setVisible(spinner, false);
+    setVisible(accessNote, false);
+    setVisible(statusText, false);
+    errorText.replaceChildren(...buildProbeAuthErrorNodes(
+        err, accountEmail, probe?.bucket ?? '', requestsWrite));
+    setVisible(errorText, true);
+
+    activeLoginHint = '';
+    activePrompt =
+        err.authReason === 'missing-scope' ? 'consent' : 'select_account';
+    btnSignin.textContent = err.authReason === 'missing-scope' ?
+        'Try again' :
+        'Try another Google account';
+    setVisible(btnSignin, true);
+    btnSignin.disabled = false;
+    btnSignin.focus();
   };
 
   const notifySuccess = (session: GisAuthSession) => {
@@ -144,8 +322,10 @@ function initAuthPopupPage(): void {
     }
 
     setVisible(spinner, false);
+    setVisible(accessNote, false);
     setVisible(btnSignin, false);
     setVisible(errorText, false);
+    setVisible(statusText, true);
     const who = session.email ? ` (${session.email})` : '';
     statusText.replaceChildren(el('div', {
       className: 'success',
@@ -162,12 +342,11 @@ function initAuthPopupPage(): void {
     }
 
     try {
-      const hintFields =
-          loginHint ? {login_hint: loginHint, hint: loginHint} : {};
+      // Pass `login_hint` only via `requestAccessToken` overrides so a retry
+      // after a 403 probe is never pinned to the initial hinted account.
       const tokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: clientId,
         scope,
-        ...hintFields,
         callback: async (response: GisTokenResponse) => {
           if (response.error) {
             showError(
@@ -175,7 +354,20 @@ function initAuthPopupPage(): void {
                 response.error || 'Authorization failed.');
             return;
           }
+          if (!hasGrantedStorageScope(scope, response.scope)) {
+            showProbeAuthError(
+                new GcsError(
+                    'The sign-in did not include Cloud Storage access.',
+                    'metadata', 'unauthorized', {
+                      bucket: probe?.bucket ?? '',
+                      status: 403,
+                      authReason: 'missing-scope',
+                    }),
+                '');
+            return;
+          }
           setVisible(spinner, true);
+          setVisible(statusText, true);
           statusText.textContent = 'Completing authorization...';
 
           const rawExpires =
@@ -188,14 +380,25 @@ function initAuthPopupPage(): void {
             expiresAt: Date.now() + expiresIn * 1000,
             scope: response.scope || scope,
           };
-          const identity = await fetchTokenIdentity(session.accessToken);
-          if (identity.email) {
-            session.email = identity.email;
+          if (activeLoginHint) {
+            session.loginHint = activeLoginHint;
           }
-          const resolvedHint = identity.loginHint || loginHint;
-          if (resolvedHint) {
-            session.loginHint = resolvedHint;
+
+          if (probe) {
+            statusText.textContent = 'Checking archive access...';
+            try {
+              await fetchGcsMetadata(probe.url, session.accessToken);
+            } catch (err) {
+              if (isGcsAuthError(err) && err instanceof GcsError) {
+                showProbeAuthError(
+                    err, err.accountEmail || session.email || '');
+                return;
+              }
+              // Non-auth errors (e.g. 404 or transient network errors) do not
+              // prove the account is unauthorized; let the page report them.
+            }
           }
+
           notifySuccess(session);
         },
         error_callback: (err: unknown) => {
@@ -206,13 +409,18 @@ function initAuthPopupPage(): void {
       btnSignin.addEventListener('click', () => {
         setVisible(errorText, false);
         setVisible(spinner, true);
+        setVisible(statusText, true);
         statusText.textContent = 'Connecting to Google Accounts...';
         btnSignin.disabled = true;
         try {
-          tokenClient.requestAccessToken({
-            prompt: promptVal,
-            ...hintFields,
-          });
+          const requestOverrides: GisTokenRequestOverrides = {
+            prompt: activePrompt,
+          };
+          if (activeLoginHint) {
+            requestOverrides.login_hint = activeLoginHint;
+            requestOverrides.hint = activeLoginHint;
+          }
+          tokenClient.requestAccessToken(requestOverrides);
         } catch (err) {
           showError(errorMessage(err));
         }

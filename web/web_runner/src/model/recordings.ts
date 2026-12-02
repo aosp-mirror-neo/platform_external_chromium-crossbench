@@ -42,6 +42,18 @@ export interface RecordingsEnvironment {
   requiredArchives(): BenchmarkArchiveRef[];
 }
 
+/** Why Cloud Storage refused the active download credentials. */
+export type AuthErrorReason = 'unauthenticated'|'forbidden'|'missing-scope';
+
+/** Structured authorization failure surfaced to the user in Device & Run. */
+export interface RecordingsAuthError {
+  bucket: string;
+  reason: AuthErrorReason;
+  email: string;
+  message: string;
+  probeUrl: string;
+}
+
 /** The cache, Cloud Storage and the Google sign-in. */
 export interface RecordingsServices {
   getCached(url: string): Promise<CachedRecording|null>;
@@ -58,7 +70,11 @@ export interface RecordingsServices {
   /** The access token for downloads, or '' when signed out. */
   accessToken(): string;
   /** Asks the user to sign in for downloads. */
-  signIn(): Promise<unknown>;
+  signIn(probeUrl?: string): Promise<unknown>;
+  /** Clears the current download session and opens Google sign-in. */
+  switchAccount?(probeUrl?: string): Promise<unknown>;
+  /** Structured details for an auth failure, if `error` is one. */
+  describeAuthError?(error: unknown, url: string): RecordingsAuthError|null;
 }
 
 /** Calls `callback` after `delayMs`. Returns a function that cancels it. */
@@ -90,7 +106,7 @@ export interface RecordingsProgress {
  * - `rows`: the cache was read again, so the list and its summary changed.
  * - `status`: the summary may have changed, the list did not.
  * - `progress`: the watched download advanced, started or ended.
- * - `error`: the error message changed.
+ * - `error`: the error message or auth error changed.
  */
 export type RecordingsChange = 'rows'|'status'|'progress'|'error';
 
@@ -116,6 +132,7 @@ export class RecordingsModel {
 
   private progress: RecordingsProgress|null = null;
   private error = '';
+  private authError: RecordingsAuthError|null = null;
 
   private cancelAutoDownloadTimer: (() => void)|null = null;
   private isDisposed = false;
@@ -154,6 +171,16 @@ export class RecordingsModel {
     return this.error;
   }
 
+  /** Structured Cloud Storage auth error from the last failure, or null. */
+  getAuthError(): RecordingsAuthError|null {
+    return this.authError;
+  }
+
+  /** Clears the current structured auth error. */
+  clearAuthError(): void {
+    this.setAuthError(null);
+  }
+
   /** How the section is titled, badged and highlighted right now. */
   sectionPresentation(): ArchiveSectionPresentation {
     const totalCount = this.activeArchives.length;
@@ -170,6 +197,28 @@ export class RecordingsModel {
   /** True when the next run must sign in before it can fetch an archive. */
   needsSignInToDownload(): boolean {
     return this.uncachedCount > 0 && this.anyActiveArchiveNeedsAuth();
+  }
+
+  /**
+   * A representative archive URL to probe inside the sign-in popup before
+   * persisting credentials, or null when the benchmark uses no archives.
+   */
+  probeArchiveUrl(onlyUrl?: string): string|null {
+    if (onlyUrl) {
+      return onlyUrl;
+    }
+    const uncachedAuthRow = this.rows.find(
+        (row) => !row.isCached && this.archiveNeedsAuth(row.url));
+    if (uncachedAuthRow) {
+      return uncachedAuthRow.url;
+    }
+    const activeAuth =
+        this.activeArchives.find((a) => this.archiveNeedsAuth(a.url));
+    if (activeAuth) {
+      return activeAuth.url;
+    }
+    const uncachedRow = this.rows.find((row) => !row.isCached);
+    return uncachedRow?.url ?? this.activeArchives[0]?.url ?? null;
   }
 
   // Which archives are needed.
@@ -191,6 +240,7 @@ export class RecordingsModel {
   /** Resets custom archive additions when the active benchmark changes. */
   async resetForBenchmarkChange(): Promise<void> {
     this.customArchives = [];
+    this.setAuthError(null);
     await this.refresh(true);
   }
 
@@ -262,6 +312,7 @@ export class RecordingsModel {
 
   /** Retries what a missing or changed sign-in had blocked. */
   onCredentialsChanged(): void {
+    this.setAuthError(null);
     for (const [url, reason] of this.skipReasons) {
       if (reason === 'failed' || reason === 'needs-auth') {
         this.skipReasons.delete(url);
@@ -269,6 +320,39 @@ export class RecordingsModel {
     }
     void this.rescan();
     this.scheduleAutoDownload(0);
+  }
+
+  /**
+   * Clears the failing download account and prompts the user to sign in with
+   * another Google account, retrying missing downloads once completed.
+   */
+  async switchAccount(): Promise<void> {
+    const probeUrl =
+        this.authError?.probeUrl || this.probeArchiveUrl() || undefined;
+    // Open the sign-in popup synchronously inside the user's click gesture.
+    const switchFn = this.services.switchAccount ??
+        ((url?: string) => this.services.signIn(url));
+    const signInPromise = switchFn(probeUrl);
+    this.setAuthError(null);
+    this.setError('');
+    try {
+      await signInPromise;
+      this.env.onSignedIn();
+      this.onCredentialsChanged();
+    } catch (err) {
+      const msg = errorMessage(err);
+      this.env.log(
+          `Google sign-in cancelled or failed: ${msg}`, 'warn', 'system');
+      // Refresh UI so the signed-out state (and inline notice) reflects the
+      // cleared session if the user closed the popup.
+      this.env.onSignedIn();
+      for (const [url, reason] of this.skipReasons) {
+        if (reason === 'failed') {
+          this.skipReasons.delete(url);
+        }
+      }
+      await this.rescan();
+    }
   }
 
   /** Stops the pending automatic download, and any later one. */
@@ -311,14 +395,21 @@ export class RecordingsModel {
         cached = await this.fetchArchive(url, token, onProgress);
       } catch (err) {
         if (!token && this.services.isAuthError(err)) {
-          await this.services.signIn();
+          await this.services.signIn(url);
           this.env.onSignedIn();
-          cached = await this.fetchArchive(
-              url, this.services.accessToken(), onProgress);
+          try {
+            cached = await this.fetchArchive(
+                url, this.services.accessToken(), onProgress);
+          } catch (retryErr) {
+            this.recordAuthError(retryErr, url);
+            throw retryErr;
+          }
         } else {
+          this.recordAuthError(err, url);
           throw err;
         }
       }
+      this.setAuthError(null);
       void this.rescan();
     }
     return cached.data;
@@ -341,15 +432,17 @@ export class RecordingsModel {
 
     // The sign-in opens a popup, which a browser only allows straight
     // from the user's click: before anything is awaited.
+    const probeUrl = this.probeArchiveUrl(onlyUrl) ?? undefined;
     const signInPromise = interactive && !this.services.accessToken() &&
             this.anyActiveArchiveNeedsAuth() ?
-        this.services.signIn() :
+        this.services.signIn(probeUrl) :
         null;
 
     const errors: string[] = [];
     if (interactive) {
       // The user is trying again, so the last attempt's error is stale.
       this.setError('');
+      this.setAuthError(null);
     }
 
     this.isDownloading = true;
@@ -402,6 +495,7 @@ export class RecordingsModel {
    * `initialSignIn` if given. Throws if one cannot be fetched.
    */
   async ensureBeforeRun(initialSignIn: Promise<unknown>|null): Promise<void> {
+    this.setAuthError(null);
     if (initialSignIn) {
       this.env.setRunProgress(1, 'Waiting for Google Sign-In...');
       await initialSignIn;
@@ -476,7 +570,7 @@ export class RecordingsModel {
   /**
    * Downloads `targets` one by one while showing how far each got. What
    * fails is marked, and reported in `errors` unless it is a silent
-   * download that only lacked a sign-in.
+   * unauthenticated download that only lacked a sign-in.
    */
   private async downloadWatched(
       targets: BenchmarkArchiveRef[], interactive: boolean,
@@ -499,7 +593,8 @@ export class RecordingsModel {
               }
             });
       } catch (err) {
-        if (!interactive && this.services.isAuthError(err)) {
+        if (!interactive && !this.services.accessToken() &&
+            this.services.isAuthError(err)) {
           this.skipReasons.set(target.url, 'needs-auth');
           continue;
         }
@@ -526,13 +621,23 @@ export class RecordingsModel {
       } catch (err) {
         if (allowAuthPrompt && !token && this.services.isAuthError(err)) {
           onBeforeAuthPrompt?.();
-          await this.services.signIn();
+          await this.services.signIn(url);
           this.env.onSignedIn();
-          await this.fetchArchive(url, this.services.accessToken(), onProgress);
+          try {
+            await this.fetchArchive(
+                url, this.services.accessToken(), onProgress);
+          } catch (retryErr) {
+            this.recordAuthError(retryErr, url);
+            throw retryErr;
+          }
         } else {
+          if (token || allowAuthPrompt) {
+            this.recordAuthError(err, url);
+          }
           throw err;
         }
       }
+      this.setAuthError(null);
       this.skipReasons.delete(url);
       this.env.log(`Cached archive: ${url}`, 'success', 'system');
     } finally {
@@ -554,10 +659,13 @@ export class RecordingsModel {
     return pending;
   }
 
+  private archiveNeedsAuth(url: string): boolean {
+    return this.services.requiresSignIn(url) ||
+        this.skipReasons.get(url) === 'needs-auth';
+  }
+
   private anyActiveArchiveNeedsAuth(): boolean {
-    return this.activeArchives.some(
-        (a) => this.services.requiresSignIn(a.url) ||
-            this.skipReasons.get(a.url) === 'needs-auth');
+    return this.activeArchives.some((a) => this.archiveNeedsAuth(a.url));
   }
 
   private async missingArchives(includeSkipped: boolean):
@@ -599,6 +707,24 @@ export class RecordingsModel {
   private setError(error: string): void {
     this.error = error;
     this.notify('error');
+  }
+
+  private setAuthError(authError: RecordingsAuthError|null): void {
+    if (this.authError === null && authError === null) {
+      return;
+    }
+    this.authError = authError;
+    this.notify('error');
+  }
+
+  private recordAuthError(err: unknown, url: string): void {
+    if (!this.services.isAuthError(err)) {
+      return;
+    }
+    const info = this.services.describeAuthError?.(err, url) ?? null;
+    if (info) {
+      this.setAuthError(info);
+    }
   }
 
   private notify(change: RecordingsChange): void {

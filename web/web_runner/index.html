@@ -130,7 +130,7 @@
             </span>
           </summary>
           <p class="muted-note drawer-intro">
-            Recorded WPR (<code>.wprgo</code>) archives for LoadLine 2 and Web Power download automatically into IndexedDB (prompting for Google Sign-In on Run if needed; <a href="https://docs.google.com/forms/d/e/1FAIpQLSdCb1LYPlDEKuOd1lP21yZ9YDEvjq-9W0a5X9k7QxM_YjskzA/viewform" target="_blank" rel="noopener noreferrer">request <code>gs://chrome-partner-loadline</code> access once</a>).
+            Recorded WPR (<code>.wprgo</code>) archives download automatically into IndexedDB (prompting for Google Sign-In on Run if needed; <a href="https://docs.google.com/forms/d/e/1FAIpQLSdCb1LYPlDEKuOd1lP21yZ9YDEvjq-9W0a5X9k7QxM_YjskzA/viewform" target="_blank" rel="noopener noreferrer">request <code>gs://chrome-partner-loadline</code> access once</a>).
           </p>
           <div id="archive-checklist"></div>
           <div class="archive-inputs-grid">
@@ -172,6 +172,20 @@
         </div>
         <div id="device-busy-warning" class="warning-banner u-mt-10" role="status" hidden></div>
         <div id="device-error" class="error-banner" role="alert" hidden></div>
+        <!-- Shown in Basic mode only while a benchmark needs an uncached
+             recording and the user has not signed in yet. -->
+        <div id="wpr-access-notice" class="wpr-access-notice basic-only" role="status" hidden>
+          <span class="status-badge info">Sign-in needed</span>
+          <span id="wpr-access-notice-text" class="wpr-access-notice-text"></span>
+          <button id="btn-basic-signin-download" type="button" class="btn btn-attention btn-sm">Sign in &amp; Download</button>
+        </div>
+        <div id="wpr-basic-progress-wrap" class="u-mt-10 basic-only" hidden>
+          <div id="wpr-basic-progress-text" class="muted-note">Downloading...</div>
+          <div class="progress-track">
+            <div id="wpr-basic-progress-bar" class="progress-fill"></div>
+          </div>
+        </div>
+        <div id="wpr-auth-error" class="error-banner" role="alert" hidden></div>
 
         <div id="device-run-bar" class="device-run-bar">
           <div class="device-run-target">

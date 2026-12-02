@@ -8,6 +8,7 @@
  * batch collection.
  */
 
+import {isGcsAuthError} from '../cloud/gcs_client';
 import {GCS_READONLY_SCOPE, getEffectiveAccessToken, signInWithGooglePopup} from '../cloud/gis_auth';
 import {type WebAdbBridge} from '../device/webadb_bridge';
 import {browserArgRequiresGcsDownload, isAndroidPackageListed, latestInstallFallback, resolveLatestBrowserSpec} from '../model/browser_spec';
@@ -80,12 +81,18 @@ export class BenchmarkRunner {
       return;
     }
 
+    const needsWprSignIn = recordings.needsSignInToDownload();
     const needsBrowserDownload = browserArgRequiresGcsDownload(
         browserOverride ?? runConfig.getState().browser);
-    const needsRunTimeOAuth =
-        recordings.needsSignInToDownload() || needsBrowserDownload;
+    const needsRunTimeOAuth = needsWprSignIn || needsBrowserDownload;
+    const probeUrl =
+        needsWprSignIn ? recordings.probeArchiveUrl() ?? undefined : undefined;
     const initialSignIn = needsRunTimeOAuth && !getEffectiveAccessToken() ?
-        signInWithGooglePopup({scope: GCS_READONLY_SCOPE}) :
+        signInWithGooglePopup({
+          scope: GCS_READONLY_SCOPE,
+          context: needsWprSignIn ? 'wpr' : undefined,
+          probeUrl,
+        }) :
         null;
 
     const startedAt = new Date();
@@ -100,6 +107,7 @@ export class BenchmarkRunner {
       deviceSerial,
     };
 
+    recordings.clearAuthError();
     progress.beginRun();
     resultsCtrl.beginNewRun();
     let previousRunDir: string|null = null;
@@ -136,7 +144,10 @@ export class BenchmarkRunner {
       await this.renderNewResultsSummary(client, previousRunDir, batchOptions);
     } catch (error) {
       progress.finishCountdown();
-      progress.setProgress(0, 'Failed (see console)');
+      progress.setProgress(
+          0,
+          isGcsAuthError(error) ? 'Authorization failed (see banner above)' :
+                                  'Failed (see console)');
       const message = errorMessage(error);
       consoleCtrl.append(message, 'error', 'stderr');
       const hint = missingBrowserHint(message);

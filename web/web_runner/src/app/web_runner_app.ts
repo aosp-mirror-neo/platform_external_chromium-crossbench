@@ -112,8 +112,11 @@ export class WebRunnerApp {
       saveManualBtnId: 'btn-save-manual-token',
       signInLabel: 'Sign in with Google',
       contextLabel: 'GCS download',
+      popupContext: 'wpr',
+      probeUrl: () => this.recordings.probeArchiveUrl(),
       onChanged: () => this.handleCredentialsChanged(),
       onSignOut: () => {
+        this.recordings.clearAuthError();
         this.refreshAuthUi();
         void this.recordings.render();
       },

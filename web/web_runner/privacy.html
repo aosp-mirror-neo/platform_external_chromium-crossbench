@@ -191,10 +191,6 @@
             (Requested only when you explicitly choose to authorize write access or upload a completed benchmark result archive to a target Google Cloud Storage bucket).
           </li>
           <li>
-            <strong>Google Account Email:</strong> The <code>openid</code> and <code>email</code> scopes are requested so that Google's <code>tokeninfo</code> endpoint can be queried
-            solely to verify token validity, display which account is signed in (e.g., <code>alice@example.com</code>) in the user interface, and renew your session for the same account without asking you to choose it again. The email address and Google's opaque account ID are kept only in your browser's local storage, alongside the session, and are removed when you sign out.
-          </li>
-          <li>
             <strong>Google Cloud Storage Objects:</strong> Access to download pre-recorded website archives
             (Web Page Replay <code>.wprgo</code> archive files, such as <code>gs://chrome-partner-loadline/...</code>)
             used as deterministic test fixtures during benchmark runs, and—only upon your explicit action—to upload
@@ -205,7 +201,7 @@
         <div class="callout">
           <p class="callout-title">What We Do NOT Collect</p>
           <p>
-            Beyond the account email address described above, Crossbench Web Runner does <strong>not</strong> access, collect, or store any personal user information,
+            Crossbench Web Runner does <strong>not</strong> request sign-in identity scopes (<code>openid</code>, <code>email</code>, or <code>profile</code>) and does <strong>not</strong> access, collect, or store your Google Account email address or any personal user information,
             Google Drive files, Gmail messages, contacts, calendar events, photos, browsing history, or private data.
           </p>
         </div>
