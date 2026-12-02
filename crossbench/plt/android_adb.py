@@ -75,6 +75,7 @@ from crossbench.plt.evemu_platform_mixin import (
 from crossbench.plt.port_manager import PortManager
 from crossbench.plt.posix import PosixVersion, RemotePosixPlatform
 from crossbench.plt.process_meminfo import ProcessMeminfo
+from crossbench.plt.thermal import ThermalStatus
 from third_party.protoc import (
   activitymanagerservice_pb2,
   battery_pb2,
@@ -162,6 +163,9 @@ _GOOGLE_ACCOUNT_RE: Final[re.Pattern[str]] = re.compile(
 )
 # https://developer.android.com/reference/android/media/AudioManager#STREAM_MUSIC
 _AUDIO_STREAM_MUSIC: Final[str] = "3"
+_THERMAL_STATUS_RE: Final[re.Pattern[str]] = re.compile(
+  r"Thermal Status: (?P<status>\d+)"
+)
 
 # Template for Perfetto config to capture Java heaps.
 ANDROID_JAVA_HPROF_PERFETTO_CFG: Final = """buffers {{
@@ -2488,3 +2492,10 @@ class AndroidAdbPlatform(EvemuPlatformMixin, RemotePosixPlatform):
       logging.debug("Failed to read kgsl page_alloc: %s", e)
 
     return super().gpu_vram_used()
+
+  @override
+  def thermal_status(self) -> ThermalStatus:
+    stdout = self.sh_stdout("dumpsys", "thermalservice")
+    if match := _THERMAL_STATUS_RE.search(stdout):
+      return ThermalStatus(int(match["status"]))
+    return ThermalStatus.UNAVAILABLE

@@ -1,11 +1,13 @@
 # Copyright 2024 The Chromium Authors
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
+import argparse
 import json
 import unittest
 
 from crossbench.browsers.settings import Settings
-from crossbench.probes.thermal_monitor import ThermalMonitorProbe, ThermalStatus
+from crossbench.plt.thermal import ThermalStatus
+from crossbench.probes.thermal_monitor import ThermalMonitorProbe
 from tests import test_helper
 from tests.crossbench.mock_browser import MockChromeAndroidStable
 from tests.crossbench.mock_helper import (
@@ -49,14 +51,28 @@ class ThermalStatusTestCase(unittest.TestCase):
     )
 
   def test_thermal_status_numbers(self):
-    self.assertIs(ThermalStatus.parse("-1"), ThermalStatus.UNAVAILABLE)
-    self.assertIs(ThermalStatus.parse("0"), ThermalStatus.NONE)
-    self.assertIs(ThermalStatus.parse("1"), ThermalStatus.LIGHT)
-    self.assertIs(ThermalStatus.parse("2"), ThermalStatus.MODERATE)
-    self.assertIs(ThermalStatus.parse("3"), ThermalStatus.SEVERE)
-    self.assertIs(ThermalStatus.parse("4"), ThermalStatus.CRITICAL)
-    self.assertIs(ThermalStatus.parse("5"), ThermalStatus.EMERGENCY)
-    self.assertIs(ThermalStatus.parse("6"), ThermalStatus.SHUTDOWN)
+    self.assertIs(ThermalStatus.parse(-1), ThermalStatus.UNAVAILABLE)
+    self.assertIs(ThermalStatus.parse(0), ThermalStatus.NONE)
+    self.assertIs(ThermalStatus.parse(1), ThermalStatus.LIGHT)
+    self.assertIs(ThermalStatus.parse(2), ThermalStatus.MODERATE)
+    self.assertIs(ThermalStatus.parse(3), ThermalStatus.SEVERE)
+    self.assertIs(ThermalStatus.parse(4), ThermalStatus.CRITICAL)
+    self.assertIs(ThermalStatus.parse(5), ThermalStatus.EMERGENCY)
+    self.assertIs(ThermalStatus.parse(6), ThermalStatus.SHUTDOWN)
+    for numeric_str in ("-1", "0", "1", "2", "3", "4", "5", "6"):
+      with self.assertRaises(argparse.ArgumentTypeError):
+        ThermalStatus.parse(numeric_str)
+      self.assertIsNone(ThermalStatus.maybe_parse_str(numeric_str))
+
+  def test_thermal_status_parse_positive(self):
+    self.assertIs(ThermalStatus.parse_positive("light"), ThermalStatus.LIGHT)
+    self.assertIs(
+      ThermalStatus.parse_positive("THERMAL_STATUS_SEVERE"),
+      ThermalStatus.SEVERE,
+    )
+    for non_positive in ("none", ThermalStatus.NONE, ThermalStatus.UNAVAILABLE):
+      with self.assertRaises(argparse.ArgumentTypeError):
+        ThermalStatus.parse_positive(non_positive)
 
 
 class TestThermalMonitorProbe(BaseRunnerTestCase):

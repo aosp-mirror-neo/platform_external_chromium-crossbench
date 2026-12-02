@@ -70,6 +70,7 @@ if TYPE_CHECKING:
   )
   from crossbench.plt.process_meminfo import ProcessMeminfo
   from crossbench.plt.signals import AnySignals, Signals
+  from crossbench.plt.thermal import ThermalStatus
   from crossbench.plt.types import (
     CmdArg,
     PlatformKey,
@@ -516,6 +517,11 @@ class Platform(abc.ABC):
 
   def is_thermal_throttled(self) -> bool:
     return self.get_relative_cpu_speed() < 1
+
+  def thermal_status(self) -> ThermalStatus:
+    raise NotImplementedError(
+      f"'thermal_status' is only available on Android, not {self.name}"
+    )
 
   @abc.abstractmethod
   def uptime(self) -> dt.timedelta:

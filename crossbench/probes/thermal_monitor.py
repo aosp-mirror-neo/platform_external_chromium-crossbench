@@ -5,13 +5,11 @@
 import datetime as dt
 import json
 import logging
-import re
-from enum import IntEnum
 from typing import TYPE_CHECKING, ClassVar, Final, Iterable, override
 
 from crossbench.cli.ui import ui
 from crossbench.helper.wait import WaitRange
-from crossbench.parse import ObjectParser
+from crossbench.plt.thermal import ThermalStatus
 from crossbench.probes.internal.base import (
   InternalJsonResultProbe,
   InternalJsonResultProbeContext,
@@ -32,41 +30,9 @@ if TYPE_CHECKING:
   from crossbench.runner.run import Run
   from crossbench.types import Json
 
-THERMAL_STATUS_RE: Final[re.Pattern[str]] = re.compile(
-  r"Thermal Status: (?P<status>\d+)"
-)
 COOLDOWN_WAIT_RANGE: Final = WaitRange(
   min=dt.timedelta(seconds=1), timeout=dt.timedelta(minutes=5)
 )
-
-
-class ThermalStatus(IntEnum):
-  UNAVAILABLE = -1
-  NONE = 0
-  LIGHT = 1
-  MODERATE = 2
-  SEVERE = 3
-  CRITICAL = 4
-  EMERGENCY = 5
-  SHUTDOWN = 6
-
-  @classmethod
-  def _missing_(cls, value: object) -> ThermalStatus | None:
-    if not isinstance(value, str):
-      return None
-    try:
-      return cls(int(value))
-    except ValueError:
-      pass
-    value_upper = value.upper()
-    for member in cls:
-      if value_upper.endswith(member.name):
-        return member
-    return None
-
-  @classmethod
-  def parse(cls, value: object) -> ThermalStatus:
-    return ObjectParser.enum("ThermalStatus", cls, value, cls)
 
 
 class ThermalMonitorProbe(InternalJsonResultProbe):
@@ -221,10 +187,7 @@ class AndroidThermalMonitorProbeContext(ThermalMonitorProbeContext):
     self._max_observed_status: ThermalStatus = ThermalStatus.UNAVAILABLE
 
   def _get_thermal_status(self) -> ThermalStatus:
-    stdout = self.browser_platform.sh_stdout("dumpsys", "thermalservice")
-    if match := THERMAL_STATUS_RE.search(stdout):
-      return ThermalStatus(int(match["status"]))
-    return ThermalStatus.UNAVAILABLE
+    return self.browser_platform.thermal_status()
 
   def _wait_if_necessary(self, probe_threshold: ThermalStatus) -> None:
     current_status = self._get_thermal_status()

@@ -72,6 +72,7 @@ from crossbench.plt.evemu_platform_mixin import W3C_TO_LINUX, VirtualDeviceState
 from crossbench.plt.port_manager import PortForwardException
 from crossbench.plt.process_meminfo import ProcessMeminfo
 from crossbench.plt.remote import RemotePopen
+from crossbench.plt.thermal import ThermalStatus
 from tests import test_helper
 from tests.crossbench.mock_helper import ShResult, ShResultType, WinMockPlatform
 from tests.crossbench.plt.helper import BasePosixMockPlatformTestCase
@@ -1157,6 +1158,18 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
 
   def test_get_relative_cpu_speed(self):
     self.assertGreater(self.platform.get_relative_cpu_speed(), 0)
+
+  def test_thermal_status(self):
+    self.expect_sh(
+      "dumpsys thermalservice", result="HAL Ready: true\nThermal Status: 2\n"
+    )
+    self.assertIs(self.platform.thermal_status(), ThermalStatus.MODERATE)
+
+    self.expect_sh("dumpsys thermalservice", result="HAL Ready: false\n")
+    self.assertIs(self.platform.thermal_status(), ThermalStatus.UNAVAILABLE)
+
+    with self.assertRaises(NotImplementedError):
+      self.host_platform.thermal_status()
 
   def test_check_autobrightness(self):
     self.assertTrue(self.platform.check_autobrightness())
