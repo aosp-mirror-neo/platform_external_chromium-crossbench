@@ -549,6 +549,7 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
   def _setup_single_wpr_transformation(
     self, host_platform: Platform, network: WprReplayNetwork
   ) -> None:
+    network.set_response_transformations_file(None)
     metadata = WprBannerDismisser.read_metadata(
       host_platform, network.archive_path
     )

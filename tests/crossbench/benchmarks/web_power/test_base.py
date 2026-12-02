@@ -1308,6 +1308,39 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
         self.assertIsNotNone(network._server)
       self.assertIsNone(network._server)
 
+  def test_setup_session_network_drops_rules_of_previous_site(self) -> None:
+    benchmark1, network, session1 = self._create_session(site_key="cnn")
+    benchmark2, _, session2 = self._create_session(site_key="youtube")
+    session2.network = network
+    dismisser_file = pathlib.Path(wpr_helpers.__file__).parent / "dismisser.js"
+    self.fs.add_real_file(dismisser_file)
+
+    cnn_metadata = (
+      'Dismisser target: button,button,"Accept All",https://www.cnn.com'
+    )
+    with mock.patch.object(
+      self.platform, "sh_stdout", return_value=cnn_metadata
+    ):
+      benchmark1.setup_session_network(session1)
+    self.assertIsNotNone(network._response_transformations_file)
+
+    with mock.patch.object(self.platform, "sh_stdout", return_value=""):
+      benchmark2.setup_session_network(session2)
+    self.assertIsNone(network._response_transformations_file)
+
+  def test_setup_session_network_custom_wpr_drops_user_rules(self) -> None:
+    archive_path = pth.LocalPath("/tmp/custom_archive.wprgo")
+    self.fs.create_file(archive_path)
+    benchmark, network, session = self._create_session(
+      site_key="cnn", has_custom_network=True
+    )
+    network.set_archive_path(archive_path)
+    network.set_response_transformations_file(pth.LocalPath("/tmp/rules.json"))
+
+    with mock.patch.object(self.platform, "sh_stdout", return_value=""):
+      benchmark.setup_session_network(session)
+    self.assertIsNone(network._response_transformations_file)
+
   def test_setup_session_network_custom_wpr(self) -> None:
     archive_path = pth.LocalPath("/tmp/custom_archive.wprgo")
     self.fs.create_file(archive_path)
