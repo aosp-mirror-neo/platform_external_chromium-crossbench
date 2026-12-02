@@ -1,0 +1,330 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/*
+ * Dynamic theme palettes switched via `data-theme` in the footer Debug menu:
+ * - `classic` (default in base.css): Original palette.
+ * - `crisp`: Option A — Linear / Vercel hairline system.
+ * - `tonal`: Option B — Material Dark 3 tonal capsule system.
+ * - `workbench`: Option C — GitHub Primer / CI technical workbench.
+ */
+
+/* --- Option A: Crisp Hairline System --- */
+[data-theme="crisp"] {
+  --bg-canvas: #080d19;
+  --bg-shell: #0d1424;
+  --bg-panel: #121c30;
+  --bg-card: #0e1627;
+  --bg-elevated: #142036;
+  --bg-sunken: #080d18;
+
+  --fg-primary: #f1f5f9;
+  --fg-secondary: #cbd5e1;
+  --fg-muted: #94a3b8;
+  --fg-accent: #38bdf8;
+
+  --border-shell: #1e293b;
+  --border-subtle: #233047;
+  --border-control: #2d3e5a;
+  --border-control-hover: #475d82;
+
+  --radius-shell: 14px;
+  --radius-card: 10px;
+  --radius-sub: 7px;
+  --radius-control: 6px;
+  --radius-chip: 6px;
+
+  --btn-pri-bg: linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%);
+  --btn-pri-hover: linear-gradient(180deg, #0284c7 0%, #0369a1 100%);
+  --btn-pri-fg: #ffffff;
+  --btn-pri-border: rgba(125, 211, 252, 0.35);
+
+  --btn-sec-bg: #18243a;
+  --btn-sec-hover: #22324f;
+  --btn-sec-fg: #e2e8f0;
+  --btn-sec-border: #30415d;
+
+  --sel-bg: rgba(14, 165, 233, 0.17);
+  --sel-fg: #f0f9ff;
+  --sel-sub-fg: #7dd3fc;
+  --sel-border: #38bdf8;
+
+  --progress-fill: #10b981;
+  --run-btn-height: 46px;
+}
+
+/* --- Option B: Material Dark 3 Tonal Capsule System --- */
+[data-theme="tonal"] {
+  --bg-canvas: #0e131b;
+  --bg-shell: #131923;
+  --bg-panel: transparent;
+  --bg-card: #18202d;
+  --bg-elevated: #212c3e;
+  --bg-sunken: #101620;
+
+  --fg-primary: #e8edf4;
+  --fg-secondary: #c5d0e0;
+  --fg-muted: #9aa6b8;
+  --fg-accent: #7cc4fa;
+
+  --border-shell: #242e3d;
+  --border-subtle: #242f41;
+  --border-control: transparent;
+  --border-control-hover: #3b4b66;
+
+  --radius-shell: 20px;
+  --radius-card: 16px;
+  --radius-sub: 12px;
+  --radius-control: 9999px;
+  --radius-chip: 9999px;
+
+  --btn-pri-bg: #7cc4fa;
+  --btn-pri-hover: #9bd3fc;
+  --btn-pri-fg: #062e4f;
+  --btn-pri-border: transparent;
+
+  --btn-sec-bg: #263246;
+  --btn-sec-hover: #32415a;
+  --btn-sec-fg: #d6e0ee;
+  --btn-sec-border: transparent;
+
+  --sel-bg: #19476d;
+  --sel-fg: #d8edff;
+  --sel-sub-fg: #b8e1ff;
+  --sel-border: #7cc4fa;
+
+  --progress-fill: #4ade80;
+}
+[data-theme="tonal"] .benchmark-panel {
+  border: none;
+  padding: 6px 0 0 0;
+}
+[data-theme="tonal"] .suite-split-bar {
+  padding: 0;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+[data-theme="tonal"] .suite-split-btn {
+  border: none;
+  border-radius: 9999px;
+  background: #1b2331;
+}
+[data-theme="tonal"] .suite-split-btn.active {
+  background: #7cc4fa;
+  margin-bottom: 0;
+  box-shadow: none;
+}
+[data-theme="tonal"] .suite-split-btn.active .suite-split-main,
+[data-theme="tonal"] .suite-split-btn.active .suite-split-caret {
+  color: #062e4f;
+  border-left-color: rgba(6, 46, 79, 0.2);
+}
+[data-theme="tonal"] .suite-split-btn.active .suite-split-sub {
+  background: rgba(6, 46, 79, 0.2);
+  border-color: rgba(6, 46, 79, 0.22);
+  color: #04223b;
+}
+[data-theme="tonal"] .status-badge.connected,
+[data-theme="tonal"] .status-badge.warning,
+[data-theme="tonal"] .status-badge.expired {
+  background: transparent;
+  border-color: transparent;
+}
+[data-theme="tonal"] .device-step-row {
+  background: #1f293a;
+  border-bottom: none;
+  border-radius: 12px;
+  padding: 7px 14px;
+}
+
+/* --- Option C: Technical Workbench (GitHub Primer / CI) --- */
+[data-theme="workbench"] {
+  --bg-canvas: #090c10;
+  --bg-shell: #0d1117;
+  --bg-panel: transparent;
+  --bg-card: #161b22;
+  --bg-elevated: #0d1117;
+  --bg-sunken: #090c10;
+
+  --fg-primary: #f0f6fc;
+  --fg-secondary: #c9d1d9;
+  --fg-muted: #8b949e;
+  --fg-accent: #58a6ff;
+
+  --border-shell: #30363d;
+  --border-subtle: #30363d;
+  --border-control: #30363d;
+  --border-control-hover: #6e7681;
+
+  --radius-shell: 10px;
+  --radius-card: 8px;
+  --radius-sub: 6px;
+  --radius-control: 6px;
+  --radius-chip: 6px;
+
+  --btn-pri-bg: #238636;
+  --btn-pri-hover: #2ea043;
+  --btn-pri-fg: #ffffff;
+  --btn-pri-border: rgba(240, 246, 252, 0.14);
+
+  --btn-sec-bg: #21262d;
+  --btn-sec-hover: #30363d;
+  --btn-sec-fg: #c9d1d9;
+  --btn-sec-border: #30363d;
+
+  --sel-bg: rgba(56, 139, 253, 0.16);
+  --sel-fg: #f0f6fc;
+  --sel-sub-fg: #79c0ff;
+  --sel-border: #388bfd;
+
+  --progress-fill: #3fb950;
+}
+/* The line under the tabs spans the page, whatever the tabs take up. */
+[data-theme="workbench"] .benchmark-panel {
+  border: none;
+  border-top: 1px solid #21262d;
+  padding: 10px 0 0 0;
+}
+[data-theme="workbench"] .suite-split-bar {
+  padding: 0;
+  gap: 2px;
+}
+[data-theme="workbench"] .suite-split-btn {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+}
+[data-theme="workbench"] .suite-split-btn.active {
+  background: transparent;
+  border-bottom-color: #f78166;
+  box-shadow: none;
+  margin-bottom: -1px;
+}
+[data-theme="workbench"] .suite-split-caret {
+  border-left: none;
+  padding-left: 2px;
+}
+[data-theme="workbench"] .suite-split-btn.active .suite-split-sub {
+  background: rgba(56, 139, 253, 0.24);
+  border-color: rgba(88, 166, 255, 0.4);
+  color: #cae8ff;
+}
+[data-theme="workbench"] .story-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+}
+[data-theme="workbench"] .device-step-row {
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  padding: 7px 12px;
+}
+/* Joined 5-segment browser bar & console stream filter bar. */
+[data-theme="workbench"] .browser-pills {
+  gap: 0;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  overflow: hidden;
+}
+[data-theme="workbench"] .browser-pill {
+  border: none;
+  border-right: 1px solid #30363d;
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-theme="workbench"] .browser-pill:last-child {
+  border-right: none;
+}
+[data-theme="workbench"] .browser-pill.selected {
+  box-shadow: inset 0 2px 0 #58a6ff;
+}
+[data-theme="workbench"] .console-toolbar > .flex-row:first-child {
+  gap: 0;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  overflow: hidden;
+}
+[data-theme="workbench"] .stream-pill {
+  border: none;
+  border-right: 1px solid #30363d;
+  border-radius: 0;
+}
+[data-theme="workbench"] .stream-pill:last-child {
+  border-right: none;
+}
+[data-theme="workbench"] .stream-pill.active {
+  background: #1f6feb;
+  color: #ffffff;
+}
+
+/* --- Classic: Original pre-restyle look for side-by-side comparison --- */
+[data-theme="classic"] {
+  --bg-canvas: #0b1120;
+  --bg-shell: #111827;
+  --bg-panel: #0d1424;
+  --bg-card: #0f172a;
+  --bg-elevated: #1e293b;
+  --bg-sunken: #070b13;
+
+  --fg-primary: #f8fafc;
+  --fg-secondary: #cbd5e1;
+  --fg-muted: #94a3b8;
+  --fg-accent: #38bdf8;
+
+  --border-shell: #1f2937;
+  --border-subtle: #263349;
+  --border-control: #334155;
+  --border-control-hover: #475569;
+
+  --radius-shell: 14px;
+  --radius-card: 10px;
+  --radius-sub: 8px;
+  --radius-control: 7px;
+  --radius-chip: 9999px;
+
+  --btn-pri-bg: #0284c7;
+  --btn-pri-hover: #0369a1;
+  --btn-pri-fg: #ffffff;
+  --btn-pri-border: transparent;
+
+  --btn-sec-bg: #334155;
+  --btn-sec-hover: #475569;
+  --btn-sec-fg: #e2e8f0;
+  --btn-sec-border: transparent;
+
+  --sel-bg: #0284c7;
+  --sel-fg: #ffffff;
+  --sel-sub-fg: #7dd3fc;
+  --sel-border: #38bdf8;
+
+  --run-btn-height: 36px;
+}
+[data-theme="classic"] .suite-split-btn.active {
+  background: #0284c7;
+  border-color: #0284c7;
+  box-shadow: none;
+}
+[data-theme="classic"] .suite-split-btn.active .suite-split-main,
+[data-theme="classic"] .suite-split-btn.active .suite-split-caret {
+  color: #ffffff;
+  border-left-color: rgba(255, 255, 255, 0.22);
+}
+[data-theme="classic"] .suite-split-btn.active .suite-split-sub {
+  background: rgba(7, 17, 32, 0.38);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+[data-theme="classic"] .device-step-row {
+  background: #131d31;
+  border: 1px solid #263349;
+  border-radius: 8px;
+  padding: 9px 14px;
+}
+[data-theme="classic"] .browser-pill {
+  background: #0f172a;
+}
+[data-theme="classic"] .browser-pill.selected {
+  background: rgba(14, 165, 233, 0.16);
+}

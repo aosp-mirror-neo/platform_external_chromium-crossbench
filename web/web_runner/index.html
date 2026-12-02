@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="classic">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Crossbench Web Runner</title>
+    <meta name="application-name" content="Crossbench Web Runner" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="stylesheet" href="/src/styles/app.css" />
+  </head>
+  <body>
+    <div id="app-container" class="container app-pending" data-ui-mode="basic" data-theme="classic">
+      <header class="app-header">
+        <img src="/logo.svg" alt="Crossbench Web Runner Logo" class="app-logo" />
+        <div class="app-title-wrap">
+          <h1 class="app-title">Crossbench Web Runner</h1>
+        </div>
+        <div id="ui-mode-switch" class="segmented compact" role="radiogroup" aria-label="Interface mode">
+          <button type="button" role="radio" aria-checked="true" data-ui-mode="basic" title="Only what is needed to run a benchmark">Basic</button>
+          <button type="button" role="radio" aria-checked="false" data-ui-mode="advanced" title="Also choose stories, flags and recordings">Advanced<span id="advanced-override-count" class="mode-count" hidden></span></button>
+        </div>
+        <span id="engine-status-badge" class="status-badge warning" title="Warming up Pyodide WebAssembly…">Engine: Loading…</span>
+      </header>
+
+      <p id="app-loading-note" class="muted-note">Loading…</p>
+
+      <!-- The benchmark tabs head a panel whose contents all belong to the
+           selected benchmark. -->
+      <div id="benchmark-frame" class="benchmark-frame">
+      <div id="benchmark-suite-tabs" class="suite-split-bar" role="group" aria-label="Benchmark suites"></div>
+      <div id="benchmark-panel" class="benchmark-panel">
+      <p id="benchmark-suite-desc" class="preset-desc"></p>
+
+      <!-- Story Configuration: Stories, Cloud Storage/WPR Archives, and
+           Flags (with Repetitions) are collapsible subsections. -->
+      <section id="story-card" class="card advanced-only">
+        <div class="card-header-row">
+          <h3>Story Configuration</h3>
+          <!-- Shown only while something in this card differs from the
+               benchmark's defaults. -->
+          <button id="btn-reset-story-config" type="button" class="btn btn-secondary btn-sm" hidden>↺ Reset to defaults</button>
+        </div>
+
+        <details id="quick-stories-wrap" class="flag-drawer" data-remember-open>
+          <summary>
+            <span>Stories</span>
+            <span id="quick-stories-summary" class="drawer-status" aria-live="polite"></span>
+          </summary>
+          <div id="quick-stories-picker" class="u-mt-12">
+            <div class="stories-header">
+              <span class="field-label">Select:</span>
+              <button id="btn-stories-default" type="button" class="link-button">Default</button>
+              <button id="btn-stories-all" type="button" class="link-button">All</button>
+              <button id="btn-stories-none" type="button" class="link-button">None</button>
+            </div>
+            <div id="quick-stories-chips" class="story-groups"></div>
+          </div>
+        </details>
+
+        <!-- Command line, common options and every introspected CLI
+             flag, collapsed until needed -->
+        <details id="flags-drawer" class="flag-drawer" data-remember-open>
+          <summary>
+            <span>Flags and command line</span>
+            <span id="modified-flags-badge" class="status-badge u-push-end">0 modified</span>
+          </summary>
+          <label for="cli-command-input" class="field-label u-mt-12">Crossbench Command Line (editable, two-way synced):</label>
+          <div class="cli-bar">
+            <span class="cli-prefix">./cb.py</span>
+            <input id="cli-command-input" type="text" spellcheck="false" autocomplete="off" />
+            <button id="btn-copy-cli" type="button" class="btn btn-secondary btn-sm">Copy</button>
+          </div>
+          <div class="quick-controls-grid">
+            <div>
+              <label for="quick-repeat-input" class="field-label">Repetitions (<code>--repeat</code>):</label>
+              <span class="clearable-field">
+                <input id="quick-repeat-input" type="number" min="1" placeholder="Default" title="Number of repetitions (--repeat)" />
+                <button id="btn-clear-repeat" type="button" class="field-clear-btn" aria-label="Reset repetitions to the default" title="Reset to the default" hidden>&times;</button>
+              </span>
+            </div>
+            <div id="quick-build-type-wrap" hidden>
+              <label for="quick-build-type-select" class="field-label">Allowed Build Types (<code>--allow-build-type</code>):</label>
+              <select id="quick-build-type-select">
+                <option value="user">user (Canonical default)</option>
+                <option value="user,userdebug">user,userdebug</option>
+                <option value="*">* (Allow any build)</option>
+              </select>
+            </div>
+            <div>
+              <label for="quick-env-validation-select" class="field-label">Env Validation (<code>--env-validation</code>):</label>
+              <select id="quick-env-validation-select">
+                <option value="prompt">prompt (Default)</option>
+                <option value="warn">warn (Recommended in Web Runner)</option>
+                <option value="skip">skip</option>
+                <option value="throw">throw</option>
+              </select>
+            </div>
+          </div>
+          <div class="u-mb-10">
+            <label class="toggle-label">
+              <input id="quick-fast-checkbox" type="checkbox" />
+              <span>Fast / Smoke-test mode (<code>--fast</code>)</span>
+            </label>
+          </div>
+          <div class="flag-toolbar">
+            <div id="flag-group-tabs" class="variants-wrap"></div>
+          </div>
+          <div class="flag-toolbar">
+            <input id="flag-search-input" type="text" placeholder="Search flags (--cool-down-time, --probe, --stabilization...)" autocomplete="off" />
+            <label class="toggle-label">
+              <input id="flag-modified-only" type="checkbox" />
+              <span>Modified only</span>
+            </label>
+            <button id="btn-reset-flags" type="button" class="btn btn-secondary btn-sm">Reset Overrides</button>
+          </div>
+          <div id="advanced-flags-grid" class="advanced-flags-grid"></div>
+        </details>
+
+        <!-- Unified WPR Archive Cache & Cloud Storage Auth Drawer -->
+        <details id="archive-details-drawer" class="flag-drawer">
+          <summary>
+            <span id="archive-summary-badge" class="status-badge" hidden></span>
+            <span id="archive-drawer-title" class="drawer-title">Cloud Storage Auth &amp; Custom WPR Archives</span>
+            <button id="btn-cache-all-archives" type="button" class="btn btn-sm" hidden>Sign in &amp; Download</button>
+            <span id="download-auth-cluster" class="auth-cluster">
+              <span id="auth-status-badge" class="status-badge" hidden></span>
+              <button id="btn-gis-renew" type="button" class="btn btn-secondary btn-sm" hidden>Renew</button>
+              <button id="btn-gis-signin" type="button" class="btn btn-secondary btn-sm">Sign in with Google</button>
+              <button id="btn-gis-signout" type="button" class="btn btn-secondary btn-sm" hidden>Sign Out</button>
+            </span>
+          </summary>
+          <p class="muted-note drawer-intro">
+            Recorded WPR (<code>.wprgo</code>) archives for LoadLine 2 and Web Power download automatically into IndexedDB (prompting for Google Sign-In on Run if needed; <a href="https://docs.google.com/forms/d/e/1FAIpQLSdCb1LYPlDEKuOd1lP21yZ9YDEvjq-9W0a5X9k7QxM_YjskzA/viewform" target="_blank" rel="noopener noreferrer">request <code>gs://chrome-partner-loadline</code> access once</a>).
+          </p>
+          <div id="archive-checklist"></div>
+          <div class="archive-inputs-grid">
+            <div class="input-with-button">
+              <input id="custom-archive-input" type="text" placeholder="gs://bucket/archive.wprgo" autocomplete="off" />
+              <button id="btn-add-custom-archive" type="button" class="btn btn-secondary btn-sm">Add</button>
+            </div>
+            <div class="input-with-button">
+              <input id="manual-token-input" type="password" placeholder="Paste gcloud print-access-token (in-memory only)" autocomplete="off" />
+              <button id="btn-save-manual-token" type="button" class="btn btn-secondary btn-sm">Apply</button>
+            </div>
+          </div>
+        </details>
+        <!-- Outside the recordings drawer, so progress and errors show while collapsed. -->
+        <div id="archive-progress-wrap" class="u-mt-10" hidden>
+          <div id="archive-progress-text" class="muted-note">Downloading...</div>
+          <div class="progress-track">
+            <div id="archive-progress-bar" class="progress-fill"></div>
+          </div>
+        </div>
+        <div id="archive-error-box" class="error-banner" role="alert" hidden></div>
+      </section>
+
+      <!-- Device & Run -->
+      <section id="run-device-card" class="card">
+        <div class="card-header-row">
+          <h3>Device &amp; Run</h3>
+          <span id="connection-status" class="status-badge">Device: disconnected</span>
+        </div>
+
+        <div id="device-bar" class="device-step-row">
+          <div class="device-step-left">
+            <p id="device-info" class="device-run-info">No Android device connected.</p>
+            <span id="reconnect-buttons" class="reconnect-buttons"></span>
+            <button id="btn-connect" type="button" class="btn btn-sm">Connect Android Device (WebUSB)</button>
+          </div>
+          <p id="device-usb-hint" class="muted-note usb-hint">Enable USB debugging on your arm64 phone</p>
+          <button id="btn-disconnect" type="button" class="btn btn-secondary btn-sm" hidden>Disconnect</button>
+        </div>
+        <div id="device-busy-warning" class="warning-banner u-mt-10" role="status" hidden></div>
+        <div id="device-error" class="error-banner" role="alert" hidden></div>
+
+        <div id="device-run-bar" class="device-run-bar">
+          <div class="device-run-target">
+            <div id="browser-pills" class="browser-pills unprobed" role="radiogroup" aria-label="Installed Browser" aria-hidden="true"></div>
+          </div>
+          <div class="device-run-actions">
+            <button id="btn-run-benchmark" type="button" class="btn" disabled>Clear Data and Run Benchmark</button>
+            <button id="btn-stop-benchmark" type="button" class="btn btn-danger" hidden>Interrupt Execution</button>
+          </div>
+          <!-- Asked when Run is pressed, until the user says to stop asking. -->
+          <div id="run-confirm" class="run-confirm" role="alertdialog" aria-labelledby="run-confirm-text" hidden>
+            <span id="run-confirm-text" class="run-confirm-text">Running wipes the selected browser's data on this device (accounts, tabs, bookmarks).</span>
+            <label class="run-confirm-remember"><input id="run-confirm-remember" type="checkbox" /> Don't ask again</label>
+            <button id="btn-run-confirm-cancel" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+            <button id="btn-run-confirm-run" type="button" class="btn btn-attention">Acknowledge</button>
+          </div>
+        </div>
+
+        <!-- Shown while a benchmark runs. -->
+        <div id="running-warning-banner" class="warning-banner u-mt-10" role="alert" hidden>Do not close or reload this page while the benchmark is running: that can leave the browser on the device misconfigured.</div>
+
+        <div id="run-progress-row" class="run-progress-row">
+          <span class="run-progress-label"><span id="run-progress-status">Ready</span><span class="run-progress-pct">(<span id="run-progress-pct">0%</span>)</span></span>
+          <div class="progress-track">
+            <div id="run-progress-bar" class="progress-fill"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Live stdout / stderr / stdin console -->
+      <section id="console-card" class="card">
+        <div class="card-header-row">
+          <h3>Live Console</h3>
+        </div>
+        <div class="console-toolbar">
+          <div class="flex-row">
+            <button id="btn-stream-all" type="button" class="stream-pill active" aria-pressed="true">All (0)</button>
+            <button id="btn-stream-stdout" type="button" class="stream-pill" aria-pressed="false">stdout (0)</button>
+            <button id="btn-stream-stderr" type="button" class="stream-pill" aria-pressed="false">stderr (0)</button>
+            <button id="btn-stream-system" type="button" class="stream-pill" aria-pressed="false">system (0)</button>
+          </div>
+          <div class="flex-row tight">
+            <input id="console-search" type="text" placeholder="Filter output..." autocomplete="off" />
+            <button id="console-autoscroll-pill" type="button" class="btn btn-sm" hidden>Jump to bottom</button>
+            <button id="btn-console-wrap" type="button" class="btn btn-secondary btn-sm active">Wrap</button>
+            <button id="btn-console-copy" type="button" class="btn btn-secondary btn-sm">Copy</button>
+            <button id="btn-console-download" type="button" class="btn btn-secondary btn-sm">Download .log</button>
+            <button id="btn-console-clear" type="button" class="btn btn-secondary btn-sm">Clear</button>
+          </div>
+        </div>
+        <div id="console-output" class="console-output" role="log" aria-live="polite"></div>
+        <div id="console-stdin-bar" class="console-stdin-bar" hidden>
+          <span class="console-stream-tag tag-stdin">stdin</span>
+          <input id="console-stdin-input" type="text" placeholder="Type input and press Enter…" autocomplete="off" spellcheck="false" aria-label="Console stdin input" />
+          <button id="btn-console-stdin-send" type="button" class="btn btn-sm">Send ↵</button>
+        </div>
+      </section>
+
+      <!-- Results Summary & Optional GCS Upload -->
+      <section id="results-card" class="card" hidden>
+        <div class="card-header-row">
+          <h3>Results</h3>
+          <div id="current-batch-actions" class="flex-row">
+            <button id="btn-download-zip" type="button" class="btn btn-secondary btn-sm">Download all (.zip)</button>
+            <button id="btn-download-targz" type="button" class="btn btn-secondary btn-sm">Download all (.tar.gz)</button>
+          </div>
+        </div>
+
+        <div id="results-tables-host"></div>
+
+        <details id="current-upload-panel" class="flag-drawer">
+          <summary>
+            <span class="drawer-title wide">Optional: Upload Results (<code>.tar.gz</code>) to Google Cloud Storage</span>
+            <span id="upload-auth-cluster" class="auth-cluster">
+              <span id="upload-auth-status-badge" class="status-badge" hidden></span>
+              <button id="btn-upload-renew" type="button" class="btn btn-secondary btn-sm" hidden>Renew</button>
+              <button id="btn-upload-switch-account" type="button" class="btn btn-secondary btn-sm">Sign in for Upload</button>
+              <button id="btn-upload-signout" type="button" class="btn btn-secondary btn-sm" hidden>Sign Out</button>
+            </span>
+          </summary>
+          <div class="u-mt-10">
+            <label for="upload-target-input" class="field-label">Destination Bucket or Object URI:</label>
+            <div class="flex-row">
+              <input id="upload-target-input" type="text" placeholder="gs://web-power-crossbench-export/" class="upload-target-input" autocomplete="off" />
+              <button id="btn-upload-gcs" type="button" class="btn btn-google">Upload all (.tar.gz) to GCS</button>
+            </div>
+            <div class="flex-row u-mt-10">
+              <input id="upload-manual-token-input" type="password" placeholder="Or paste gcloud print-access-token for upload (in-memory only)" class="upload-token-input" autocomplete="off" />
+              <button id="btn-save-upload-manual-token" type="button" class="btn btn-secondary btn-sm">Apply Token</button>
+              <span class="muted-note inline-note">Separate from WPR archive download sign-in.</span>
+            </div>
+            <div id="upload-result-box" class="upload-result-box" hidden></div>
+            <div id="upload-error-box" class="error-banner upload-error-banner" role="alert" hidden></div>
+          </div>
+        </details>
+
+        <div id="past-results-host"></div>
+      </section>
+      </div>
+      </div>
+
+      <footer class="app-footer">
+        <div class="footer-links">
+          Crossbench Web Runner &bull;
+          <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a> &bull;
+          <a href="https://chromium.googlesource.com/crossbench" target="_blank" rel="noopener noreferrer">Crossbench Source</a> &bull;
+          Revision: <a id="crossbench-revision-link" href="https://chromium.googlesource.com/crossbench" target="_blank" rel="noopener noreferrer">dev</a>
+        </div>
+        <button id="btn-debug-toggle" type="button" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="debug-card">Debug</button>
+        <!-- Shown by the Debug button. Each control is one .debug-entry: a
+             name and a one-line note on the left, the control on the right.
+             To add a control, copy an entry. -->
+        <section id="debug-card" class="card debug-card" hidden>
+          <div class="card-header-row">
+            <h3>Debug</h3>
+          </div>
+          <div class="debug-entries">
+            <div class="debug-entry">
+              <div class="debug-entry-text">
+                <span id="theme-switch-label" class="debug-entry-name">Style theme</span>
+                <span class="debug-entry-note">The look of the whole page. Remembered on this computer.</span>
+              </div>
+              <div id="theme-switch" class="debug-entry-control variants-wrap" role="radiogroup" aria-labelledby="theme-switch-label">
+                <button type="button" class="story-chip active" role="radio" aria-checked="true" data-theme="classic" title="Default classic palette">Classic</button>
+                <button type="button" class="story-chip" role="radio" aria-checked="false" data-theme="crisp" title="Option A: Crisp hairline controls and tinted selections">Crisp</button>
+                <button type="button" class="story-chip" role="radio" aria-checked="false" data-theme="tonal" title="Option B: Material Dark 3 tonal capsules">Tonal</button>
+                <button type="button" class="story-chip" role="radio" aria-checked="false" data-theme="workbench" title="Option C: Compact Primer / CI workbench">Workbench</button>
+              </div>
+            </div>
+            <div class="debug-entry">
+              <div class="debug-entry-text">
+                <span class="debug-entry-name">Unvetted benchmarks</span>
+                <span class="debug-entry-note">Adds the Other tab, for benchmarks without a tab of their own. Untested here.</span>
+              </div>
+              <div class="debug-entry-control">
+                <div id="debug-show-unvetted" class="segmented compact" role="radiogroup" aria-label="Unvetted benchmarks">
+                  <button type="button" role="radio" aria-checked="true" data-show-unvetted="false">Hidden</button>
+                  <button type="button" role="radio" aria-checked="false" data-show-unvetted="true">Shown</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,277 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* Device & Run: device bar, browser pills, run progress. */
+
+.device-step-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  padding: 0 0 12px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+.device-step-row .btn-sm {
+  height: 30px;
+  line-height: 1;
+}
+.device-step-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.device-title-strong {
+  font-weight: 600;
+  color: var(--fg-primary);
+  font-size: 0.9rem;
+  line-height: 1.25;
+}
+.device-serial-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.77rem;
+  color: var(--fg-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  padding: 1px 7px;
+  border-radius: 4px;
+  line-height: 1.35;
+}
+.device-run-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 46px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+/* While it asks for confirmation, the bar shows only the question. */
+.device-run-bar.confirming {
+  padding: 5px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid #eab308;
+  border-radius: var(--radius-sub);
+}
+.device-run-bar.confirming > .device-run-target,
+.device-run-bar.confirming > .device-run-actions {
+  display: none;
+}
+.run-confirm {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+.run-confirm-text {
+  flex: 1 1 320px;
+  color: #fef08a;
+  font-size: 0.86rem;
+}
+.run-confirm-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-secondary);
+  font-size: 0.81rem;
+  cursor: pointer;
+}
+.device-run-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 620px;
+  min-width: 0;
+}
+.device-run-info {
+  color: var(--fg-secondary);
+  font-size: 0.87rem;
+  line-height: 1.25;
+  margin: 0;
+}
+/* Fixed-height equal-width grid cells reserve their space invisibly before
+ * connect so populating ADB versions causes zero layout shift. */
+.browser-pills {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(112px, 1fr));
+  gap: 8px;
+  flex: 1 1 592px;
+  max-width: 790px;
+  min-width: 0;
+  opacity: 1;
+  transition: opacity 0.18s ease-out;
+}
+.browser-pills.unprobed {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+.browser-pills.has-custom {
+  grid-template-columns: repeat(6, minmax(100px, 1fr));
+  max-width: 900px;
+}
+@media (max-width: 780px) {
+  .browser-pills,
+  .browser-pills.has-custom {
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  }
+}
+.browser-pill {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  height: 46px;
+  padding: 6px 11px;
+  border-radius: var(--radius-sub);
+  border: 1px solid var(--border-control);
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  transition: border-color 0.12s ease, background 0.12s ease,
+      opacity 0.12s ease;
+}
+.browser-pill:hover:not(:disabled) {
+  border-color: var(--border-control-hover);
+}
+.browser-pill.selected {
+  background: var(--sel-bg);
+  border-color: var(--sel-border);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.22);
+}
+.browser-pill.missing {
+  background: rgba(15, 23, 42, 0.35);
+  border-color: var(--border-subtle);
+  border-style: dashed;
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.browser-pill:disabled:not(.missing) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.browser-pill-name {
+  width: 100%;
+  font-size: 0.81rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--fg-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.browser-pill-ver {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.browser-pill.selected .browser-pill-ver {
+  color: var(--sel-sub-fg);
+}
+.device-run-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 168px;
+  flex-shrink: 0;
+}
+#btn-run-benchmark,
+#btn-stop-benchmark {
+  min-width: 158px;
+  height: var(--run-btn-height);
+  justify-content: center;
+  white-space: nowrap;
+}
+/* The status text sits on its own line above a full-width bar, so the
+ * bar does not move or resize when the text changes length. */
+.run-progress-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.run-progress-label {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+#run-progress-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.run-progress-pct {
+  flex-shrink: 0;
+}
+.run-progress-row .progress-track {
+  flex: none;
+}
+/* A run in progress: a pulsing dot by the status text and moving
+ * stripes on the bar. */
+@keyframes run-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@keyframes run-stripes {
+  to { background-position: 28px 0; }
+}
+.run-progress-row.is-running .run-progress-label {
+  color: #7dd3fc;
+  animation: run-pulse 1.2s ease-in-out infinite;
+}
+.run-progress-row.is-running .run-progress-label::before {
+  content: "";
+  flex-shrink: 0;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: #38bdf8;
+}
+.run-progress-row.is-running .progress-fill {
+  background-image: linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.25) 25%, transparent 25%,
+    transparent 50%, rgba(255, 255, 255, 0.25) 50%,
+    rgba(255, 255, 255, 0.25) 75%, transparent 75%);
+  background-size: 28px 28px;
+  animation: run-stripes 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .browser-pills {
+    transition: none;
+  }
+  .run-progress-row.is-running .run-progress-label,
+  .run-progress-row.is-running .progress-fill {
+    animation: none;
+  }
+}
+.muted-note.usb-hint {
+  font-size: 0.79rem;
+  line-height: 1.25;
+  margin: 0;
+}
+/* The buttons take part in the layout of the bar around them. */
+.reconnect-buttons {
+  display: contents;
+}

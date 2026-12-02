@@ -1,0 +1,14 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* Styles of the main page. The order is the cascade order. */
+
+@import './base.css';
+@import './benchmark_picker.css';
+@import './story_config.css';
+@import './console.css';
+@import './results.css';
+@import './run.css';
+@import './themes.css';
+@import './utilities.css';

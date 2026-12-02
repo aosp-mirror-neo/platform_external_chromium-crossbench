@@ -1,0 +1,629 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* Page frame, design tokens, and shared building blocks. */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+/* Scripts show and hide elements with the hidden attribute. Without this,
+ * any rule that sets display would show a hidden element again. */
+[hidden] {
+  display: none !important;
+}
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+      Helvetica, Arial, sans-serif;
+
+  /* Default theme tokens (`classic`). */
+  --bg-canvas: #0b1120;
+  --bg-shell: #111827;
+  --bg-panel: #0d1424;
+  --bg-card: #0f172a;
+  --bg-elevated: #1e293b;
+  --bg-sunken: #070b13;
+
+  --fg-primary: #f8fafc;
+  --fg-secondary: #cbd5e1;
+  --fg-muted: #94a3b8;
+  --fg-accent: #38bdf8;
+
+  --border-shell: #1f2937;
+  --border-subtle: #263349;
+  --border-control: #334155;
+  --border-control-hover: #475569;
+
+  --radius-shell: 14px;
+  --radius-card: 10px;
+  --radius-sub: 8px;
+  --radius-control: 7px;
+  --radius-chip: 9999px;
+
+  --btn-pri-bg: #0284c7;
+  --btn-pri-hover: #0369a1;
+  --btn-pri-fg: #ffffff;
+  --btn-pri-border: transparent;
+
+  --btn-sec-bg: #334155;
+  --btn-sec-hover: #475569;
+  --btn-sec-fg: #e2e8f0;
+  --btn-sec-border: transparent;
+
+  --sel-bg: #0284c7;
+  --sel-fg: #ffffff;
+  --sel-sub-fg: #7dd3fc;
+  --sel-border: #38bdf8;
+
+  --progress-fill: #10b981;
+  --run-btn-height: 36px;
+
+  background-color: var(--bg-canvas);
+  color: var(--fg-primary);
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: #334155;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: #475569;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+body {
+  margin: 0;
+  padding: 24px 16px;
+  display: flex;
+  justify-content: center;
+  background-color: var(--bg-canvas);
+  color: var(--fg-primary);
+}
+.container {
+  max-width: 1240px;
+  width: 100%;
+  background: var(--bg-shell);
+  border-radius: var(--radius-shell);
+  padding: 26px 30px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  border: 1px solid var(--border-shell);
+}
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-shell);
+}
+.app-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 11px;
+  flex-shrink: 0;
+}
+.app-title {
+  margin: 0;
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+/*
+ * The steps depend on data that arrives just after the first paint
+ * (the benchmark catalog, remembered devices, cached archives). They
+ * stay hidden until it is in, so that they appear once, in place,
+ * instead of being drawn empty and then pushed around.
+ */
+.app-pending > .benchmark-frame,
+.app-pending > footer {
+  display: none !important;
+}
+#app-loading-note {
+  display: none;
+}
+.app-pending > #app-loading-note {
+  display: block;
+}
+.card {
+  background: var(--bg-card);
+  padding: 18px 20px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 18px;
+}
+.card-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  /* As tall as a small button, so that one appearing does not move the
+   * rest of the card. */
+  min-height: 30px;
+  margin-bottom: 12px;
+}
+.card h3 {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--fg-primary);
+}
+.muted-note {
+  color: var(--fg-muted);
+  font-size: 0.86rem;
+  line-height: 1.5;
+  margin: 6px 0;
+}
+/* Status badges read as non-interactive telemetry, distinct from buttons. */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--fg-muted);
+}
+.status-badge.connected::before,
+.status-badge.warning::before,
+.status-badge.expired::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.status-badge.connected {
+  background: rgba(16, 185, 129, 0.11);
+  border-color: rgba(52, 211, 153, 0.3);
+  color: #6ee7b7;
+}
+.status-badge.connected::before {
+  background: #34d399;
+}
+.status-badge.info {
+  background: rgba(14, 165, 233, 0.12);
+  border-color: rgba(56, 189, 248, 0.3);
+  color: #7dd3fc;
+}
+.status-badge.warning {
+  background: rgba(234, 179, 8, 0.12);
+  border-color: rgba(250, 204, 21, 0.32);
+  color: #fde047;
+}
+.status-badge.warning::before {
+  background: #facc15;
+}
+.status-badge.attention {
+  background: rgba(249, 115, 22, 0.14);
+  border-color: rgba(251, 146, 60, 0.35);
+  color: #fdba74;
+}
+.status-badge.expired {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+.status-badge.expired::before {
+  background: #f87171;
+}
+/* Constant width so adjacent header controls do not shift during warmup. */
+#engine-status-badge {
+  width: 152px;
+  justify-content: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.btn {
+  background: var(--btn-pri-bg);
+  color: var(--btn-pri-fg);
+  border: 1px solid var(--btn-pri-border);
+  padding: 8px 16px;
+  border-radius: var(--radius-control);
+  font-weight: 600;
+  font-size: 0.86rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.btn:hover:not(:disabled) {
+  background: var(--btn-pri-hover);
+}
+.btn:disabled {
+  background: #334155;
+  border-color: transparent;
+  color: #cbd5e1;
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.btn-sm {
+  padding: 5px 11px;
+  font-size: 0.79rem;
+  height: 30px;
+}
+.btn-secondary {
+  background: var(--btn-sec-bg);
+  border: 1px solid var(--btn-sec-border);
+  color: var(--btn-sec-fg);
+  font-weight: 500;
+}
+.btn-secondary:hover:not(:disabled) {
+  background: var(--btn-sec-hover);
+  border-color: var(--border-control-hover);
+}
+.btn-secondary.active {
+  background: var(--sel-bg);
+  border-color: var(--sel-border);
+  color: var(--sel-fg);
+  font-weight: 600;
+}
+.btn-danger {
+  background: #dc2626;
+  border-color: rgba(252, 165, 165, 0.25);
+  color: #ffffff;
+}
+.btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+/* An action the user still has to take before a run can work. */
+.btn-attention {
+  background: #d97706;
+  border-color: rgba(253, 186, 116, 0.25);
+  color: #ffffff;
+}
+.btn-attention:hover:not(:disabled) {
+  background: #b45309;
+}
+.btn-google {
+  background: #1d4ed8;
+  border-color: rgba(147, 197, 253, 0.25);
+  color: #ffffff;
+}
+.btn-google:hover:not(:disabled) {
+  background: #1e40af;
+}
+input[type="text"], input[type="number"], input[type="password"], select {
+  width: 100%;
+  padding: 7px 11px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-control);
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+  font-size: 0.86rem;
+}
+input.modified {
+  border-color: var(--sel-border);
+}
+/* A field with a button inside its right edge that clears it. */
+.clearable-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.clearable-field input[type="number"] {
+  padding-right: 32px;
+}
+.field-clear-btn {
+  position: absolute;
+  right: 7px;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #334155;
+  color: #e2e8f0;
+  font-size: 0.82rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.field-clear-btn:hover {
+  background: #475569;
+}
+.error-banner {
+  background-color: rgba(153, 27, 27, 0.35);
+  border: 1px solid #ef4444;
+  color: #fca5a5;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  font-size: 0.85rem;
+  margin-top: 10px;
+}
+.warning-banner {
+  background-color: rgba(133, 77, 14, 0.25);
+  border: 1px solid #eab308;
+  color: #fef08a;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+.story-chip, .group-tab, .stream-pill {
+  background: var(--bg-elevated);
+  color: var(--fg-secondary);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-chip);
+  padding: 5px 11px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.79rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease,
+      color 0.12s ease;
+}
+.story-chip:hover, .group-tab:hover, .stream-pill:hover {
+  border-color: var(--border-control-hover);
+}
+.story-chip.active, .group-tab.active, .stream-pill.active {
+  background: var(--sel-bg);
+  border-color: var(--sel-border);
+  color: var(--sel-fg);
+  font-weight: 600;
+}
+/* A default story that is currently not selected. */
+.story-chip.default-hint {
+  border-color: #0ea5e9;
+  border-style: dashed;
+}
+/* A few mutually exclusive choices, all visible at once. */
+.segmented {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 3px;
+  gap: 2px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: calc(var(--radius-control) + 2px);
+}
+.segmented button {
+  background: transparent;
+  color: var(--fg-muted);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  padding: 6px 13px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease,
+      border-color 0.12s ease;
+}
+.segmented.compact button {
+  padding: 4px 11px;
+  font-size: 0.79rem;
+}
+/* How many settings made in Advanced are in effect, on its button. */
+.mode-count {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: #f97316;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+/* Basic mode shows only what is needed to pick a benchmark and run: an
+ * `advanced-only` card is folded away to nothing. It stays in the page, so
+ * that it can be animated, but can be neither seen nor reached. */
+.advanced-only {
+  /* Lets the height below run between 0 and the card's own height. */
+  interpolate-size: allow-keywords;
+  flex-shrink: 0;
+  min-height: 0;
+  overflow: clip;
+}
+[data-ui-mode="basic"] .advanced-only {
+  height: 0;
+  padding-block: 0;
+  border-block-width: 0;
+  margin-block: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+/* Switching mode fades the card and slides what is below it. The page
+ * turns this on at the first switch, so that it opens without motion. */
+.ui-mode-animated .advanced-only {
+  transition: height 0.18s ease-out, padding-block 0.18s ease-out,
+      border-block-width 0.18s ease-out, margin-block 0.18s ease-out,
+      opacity 0.18s ease-out, visibility 0.18s allow-discrete;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-mode-animated .advanced-only {
+    transition: none;
+  }
+}
+.segmented button:hover {
+  color: var(--fg-primary);
+}
+.segmented button[aria-checked="true"] {
+  background: var(--sel-bg);
+  border-color: var(--sel-border);
+  color: var(--sel-fg);
+}
+.row-divider {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 14px 0;
+}
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--fg-accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.field-label {
+  display: block;
+  font-size: 0.81rem;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  margin-bottom: 5px;
+}
+.toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  cursor: pointer;
+  user-select: none;
+}
+.flex-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.progress-track {
+  background: var(--bg-elevated);
+  height: 7px;
+  border-radius: 9999px;
+  overflow: hidden;
+}
+.progress-fill {
+  background: var(--progress-fill);
+  height: 100%;
+  width: 0%;
+  transition: width 0.25s ease;
+}
+a {
+  color: var(--fg-accent);
+}
+.app-title-wrap {
+  flex: 1;
+}
+/* One row of links with the Debug button at its end. The Debug card, when
+ * shown, takes a row of its own below. */
+.app-footer {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-shell);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  /* No gap between rows: the folded Debug card is a row of no height,
+   * which a gap would still set apart. The card brings its own margin. */
+  gap: 0 12px;
+  font-size: 0.8rem;
+  color: var(--fg-muted);
+}
+.debug-card {
+  flex: 1 0 100%;
+  margin: 14px 0 0;
+}
+/* The Debug card opens and closes as the collapsible sections do: it fades
+ * and slides what is around it. While `hidden` it therefore stays in the
+ * page, folded away to nothing, where it can be neither seen nor reached. */
+.debug-card {
+  /* Lets the height below run between 0 and the card's own height. */
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  transition: height 0.18s ease-out, padding-block 0.18s ease-out,
+      border-block-width 0.18s ease-out, margin-block 0.18s ease-out,
+      opacity 0.18s ease-out, visibility 0.18s allow-discrete;
+}
+.debug-card[hidden] {
+  display: block !important;
+  height: 0;
+  padding-block: 0;
+  border-block-width: 0;
+  margin-block: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .debug-card {
+    transition: none;
+  }
+}
+/* The Debug card is a list of entries of one shape: what the control is on
+ * the left, the control itself on the right. Every entry gets the same
+ * columns and at least the same height, whatever control it holds. */
+.debug-entries {
+  display: grid;
+  /* The text column is as wide as the longest note, so that notes are not
+   * wrapped while there is room, up to a share of the card. The entries
+   * share these columns, so their controls line up. */
+  grid-template-columns: fit-content(65%) minmax(0, 1fr);
+  grid-auto-rows: 1fr;
+}
+.debug-entry {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: 32px;
+  row-gap: 8px;
+  min-height: 68px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-shell);
+}
+.debug-entry-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.debug-entry-name {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+.debug-entry-note {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--fg-muted);
+}
+@media (max-width: 720px) {
+  .debug-entries {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* The title of a collapsible section, which takes the room left over. */
+.drawer-title {
+  flex: 1;
+  min-width: 180px;
+}
+.drawer-title.wide {
+  min-width: 220px;
+}
+.muted-note.drawer-intro {
+  margin: 10px 0;
+}
+.muted-note.inline-note {
+  margin: 0;
+  font-size: 0.8rem;
+}
+.input-with-button {
+  display: flex;
+  gap: 6px;
+}
+.flex-row.tight {
+  gap: 6px;
+}

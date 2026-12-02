@@ -1,0 +1,26 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* Single-purpose helpers. Imported last. */
+
+/* Spacing between blocks that are not components of their own. */
+.u-mt-8 {
+  margin-top: 8px;
+}
+.u-mt-10 {
+  margin-top: 10px;
+}
+.u-mt-12 {
+  margin-top: 12px;
+}
+.u-mb-10 {
+  margin-bottom: 10px;
+}
+/* Pushes an item to the end of its flex row. */
+.u-push-end {
+  margin-left: auto;
+}
+.u-full-width {
+  width: 100%;
+}

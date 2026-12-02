@@ -1,0 +1,346 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* Story Configuration: stories, flags, recordings. */
+
+.variants-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stories-header {
+  display: flex;
+  margin: 0 0 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.stories-header .field-label {
+  display: inline;
+  margin-bottom: 0;
+}
+.drawer-status {
+  margin-left: auto;
+  color: var(--fg-muted);
+  font-size: 0.79rem;
+  font-weight: 400;
+  text-align: right;
+}
+/* The story chips, in rows: one row per category of story, with the
+ * category's name, its stories of the default set and its other stories.
+ * The rows share the columns of this grid, so the sides line up. */
+.story-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.story-groups.has-extras {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+.story-groups.has-categories {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+.story-groups.has-categories.has-extras {
+  grid-template-columns: max-content minmax(0, 1.25fr) minmax(0, 1fr);
+}
+.story-group-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  column-gap: 14px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.story-group-head {
+  padding: 0 0 5px;
+  border-top: none;
+}
+.story-group-name {
+  padding-top: 6px;
+  font-size: 0.81rem;
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+.story-group-side + .story-group-side {
+  padding-left: 14px;
+  border-left: 1px solid var(--border-subtle);
+}
+.story-col-head,
+.story-group-side::before {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.story-col-head + .story-col-head {
+  padding-left: 15px;
+}
+.story-col-count {
+  margin-left: 6px;
+  padding: 0 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9999px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--fg-secondary);
+}
+.story-group-none {
+  padding-top: 6px;
+  font-size: 0.78rem;
+  color: var(--fg-muted);
+}
+/* Without categories there is one row and no column of names. */
+.story-groups:not(.has-categories) .story-group-name {
+  display: none;
+}
+/* Too narrow for two sides: every row stacks them, each under a label of
+ * its own. */
+@media (max-width: 780px) {
+  .story-groups.has-extras {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .story-groups.has-categories.has-extras {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  .story-group-head {
+    display: none;
+  }
+  .story-group-side {
+    grid-column: -2 / -1;
+  }
+  .story-group-side + .story-group-side {
+    margin-top: 6px;
+    padding-left: 0;
+    border-left: none;
+  }
+  .story-groups.has-extras .story-group-side::before {
+    content: attr(data-side-name);
+    flex-basis: 100%;
+  }
+  /* A side with no stories is left out, not labelled and marked empty. */
+  .story-group-side:has(.story-group-none) {
+    display: none;
+  }
+}
+/* Archives */
+.archive-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.archive-info-col {
+  flex: 1;
+  min-width: 220px;
+  font-size: 0.84rem;
+  word-break: break-all;
+}
+.archive-story-tag {
+  color: var(--fg-muted);
+}
+/* Quick Controls & Flag Tweaker */
+.quick-controls-grid {
+  display: grid;
+  margin-top: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+details.flag-drawer {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sub);
+  padding: 10px 13px;
+  margin-top: 10px;
+}
+details.flag-drawer > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  font-size: 0.88rem;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  list-style: none;
+  user-select: none;
+}
+details.flag-drawer > summary::-webkit-details-marker {
+  display: none;
+}
+details.flag-drawer > summary::before {
+  content: "▸";
+  display: inline-block;
+  font-size: 0.8rem;
+  line-height: 1;
+  color: var(--fg-muted);
+  transition: transform 0.15s ease;
+}
+details.flag-drawer[open] > summary::before {
+  transform: rotate(90deg);
+}
+/* Opening a section fades its contents in and slides what is below it;
+ * closing does the reverse. The contents are everything but the summary.
+ * This covers every collapsible section of the page. */
+details.flag-drawer,
+details.past-batch-details {
+  /* Lets the height below run between 0 and the contents' own height. */
+  interpolate-size: allow-keywords;
+}
+details.flag-drawer::details-content,
+details.past-batch-details::details-content {
+  height: 0;
+  opacity: 0;
+  overflow: clip;
+  transition: height 0.18s ease-out, opacity 0.18s ease-out,
+      content-visibility 0.18s allow-discrete;
+}
+details.flag-drawer[open]::details-content,
+details.past-batch-details[open]::details-content {
+  height: auto;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  details.flag-drawer::details-content,
+  details.past-batch-details::details-content {
+    transition: none;
+  }
+}
+.flag-toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.advanced-flags-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+  max-height: 400px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.flag-item {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sub);
+  padding: 10px 12px;
+}
+.flag-item.modified {
+  border-color: var(--sel-border);
+}
+.flag-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.flag-name {
+  color: var(--sel-sub-fg);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.flag-group-tag {
+  font-size: 0.72rem;
+  color: var(--fg-muted);
+  background: var(--bg-elevated);
+  padding: 2px 7px;
+  border-radius: 9999px;
+}
+.flag-help {
+  margin-top: 6px;
+  font-size: 0.78rem;
+  color: var(--fg-muted);
+  line-height: 1.38;
+}
+.empty-flags-msg {
+  color: var(--fg-muted);
+  font-size: 0.86rem;
+  padding: 12px 4px;
+}
+.cli-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sub);
+  padding: 7px 11px;
+  margin-top: 12px;
+}
+.cli-prefix {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #4ade80;
+  font-weight: 700;
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+.cli-bar input[type="text"] {
+  background: transparent;
+  border: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88rem;
+  color: var(--fg-primary);
+  padding: 4px;
+}
+.cli-bar input[type="text"]:focus {
+  outline: none;
+}
+/* Only actionable or error states stand out from other drawers. */
+details.flag-drawer.tone-info {
+  border-color: rgba(56, 189, 248, 0.32);
+}
+details.flag-drawer.tone-info > summary {
+  color: var(--fg-secondary);
+}
+details.flag-drawer.tone-warning {
+  border-color: rgba(245, 158, 11, 0.78);
+  background: rgba(245, 158, 11, 0.09);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.18);
+}
+details.flag-drawer.tone-warning > summary {
+  color: #fbbf24;
+}
+details.flag-drawer.tone-error {
+  border-color: rgba(239, 68, 68, 0.85);
+  background: rgba(127, 29, 29, 0.22);
+  box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.22);
+}
+details.flag-drawer.tone-error > summary {
+  color: #fca5a5;
+}
+.auth-cluster {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-weight: 500;
+}
+.auth-cluster.is-expired .status-badge {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(69, 10, 10, 0.35);
+}
+.auth-cluster .btn-sm {
+  height: 26px;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+}
+.flag-toolbar input[type="text"] {
+  max-width: 380px;
+}
+.archive-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}

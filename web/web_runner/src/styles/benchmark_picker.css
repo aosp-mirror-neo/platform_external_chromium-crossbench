@@ -1,0 +1,245 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* The benchmark tabs and the panel they head. */
+
+.benchmark-frame {
+  margin-bottom: 18px;
+}
+.benchmark-panel {
+  --benchmark-panel-gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--benchmark-panel-gap);
+  padding: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+}
+.benchmark-panel > .card {
+  margin-bottom: 0;
+}
+/* A folded card takes no room, and neither does the gap after it. */
+[data-ui-mode="basic"] .benchmark-panel > .advanced-only {
+  margin-bottom: calc(-1 * var(--benchmark-panel-gap));
+}
+.benchmark-panel > .preset-desc {
+  margin: 0 2px;
+}
+/* Selecting another benchmark slides its contents: the old ones leave to
+ * one side as the new ones arrive from the other. The script sets the
+ * class for as long as that takes, and the browser moves pictures of the
+ * elements named here.
+ *
+ * What belongs to the benchmark slides. The cards below it are named too,
+ * so that they glide to their new places as the contents above them change
+ * height, and do not jump. */
+.benchmark-sliding #benchmark-suite-desc {
+  view-transition-name: benchmark-desc;
+}
+.benchmark-sliding #story-card {
+  view-transition-name: benchmark-story-card;
+}
+.benchmark-sliding #run-device-card {
+  view-transition-name: run-device-card;
+}
+.benchmark-sliding #console-card {
+  view-transition-name: console-card;
+}
+.benchmark-sliding #results-card {
+  view-transition-name: results-card;
+}
+.benchmark-sliding .app-footer {
+  view-transition-name: app-footer;
+}
+.benchmark-sliding::view-transition-group(*),
+.benchmark-sliding::view-transition-old(*),
+.benchmark-sliding::view-transition-new(*) {
+  animation-duration: 0.18s;
+  animation-timing-function: ease-out;
+}
+/* The sliding pictures stay within the bounds of what they replace. */
+.benchmark-sliding::view-transition-group(benchmark-desc),
+.benchmark-sliding::view-transition-group(benchmark-story-card) {
+  overflow: clip;
+}
+.benchmark-sliding::view-transition-old(benchmark-desc),
+.benchmark-sliding::view-transition-old(benchmark-story-card) {
+  animation-name: benchmark-slide-out-left;
+  mix-blend-mode: normal;
+}
+.benchmark-sliding::view-transition-new(benchmark-desc),
+.benchmark-sliding::view-transition-new(benchmark-story-card) {
+  animation-name: benchmark-slide-in-right;
+  mix-blend-mode: normal;
+}
+.benchmark-sliding-back::view-transition-old(benchmark-desc),
+.benchmark-sliding-back::view-transition-old(benchmark-story-card) {
+  animation-name: benchmark-slide-out-right;
+}
+.benchmark-sliding-back::view-transition-new(benchmark-desc),
+.benchmark-sliding-back::view-transition-new(benchmark-story-card) {
+  animation-name: benchmark-slide-in-left;
+}
+@keyframes benchmark-slide-out-left {
+  to { transform: translateX(-100%); }
+}
+@keyframes benchmark-slide-in-right {
+  from { transform: translateX(100%); }
+}
+@keyframes benchmark-slide-out-right {
+  to { transform: translateX(100%); }
+}
+@keyframes benchmark-slide-in-left {
+  from { transform: translateX(-100%); }
+}
+/* The tabs are all of one width: what the widest of them needs, and no
+ * more. In a row too narrow for that they shrink together, and a tab cuts
+ * its badge short. */
+.suite-split-bar {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  width: fit-content;
+  max-width: 100%;
+  gap: 3px;
+  padding: 0 4px;
+}
+.suite-split-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.suite-split-btn {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: stretch;
+  border: 1px solid var(--border-subtle);
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  background: var(--bg-card);
+  overflow: hidden;
+}
+.suite-split-btn.active {
+  background: var(--bg-panel);
+  border-color: var(--sel-border);
+  border-bottom: 1px solid var(--bg-panel);
+  margin-bottom: -1px;
+  z-index: 2;
+  box-shadow: inset 0 2px 0 var(--sel-border);
+}
+.suite-split-main, .suite-split-caret {
+  background: transparent;
+  border: none;
+  color: var(--fg-muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.suite-split-main {
+  flex: 1;
+  min-width: 0;
+  /* A tab wider than its label has the spare room on both sides. */
+  justify-content: center;
+  padding: 8px 9px;
+  gap: 6px;
+}
+.suite-split-caret {
+  flex: none;
+  padding: 8px 5px;
+  border-left: 1px solid var(--border-subtle);
+  font-size: 0.72rem;
+  color: var(--fg-muted);
+}
+.suite-split-btn:not(.active) .suite-split-main:hover,
+.suite-split-btn:not(.active) .suite-split-caret:hover {
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--fg-primary);
+}
+.suite-split-btn.active .suite-split-main {
+  color: var(--fg-primary);
+}
+.suite-split-btn.active .suite-split-caret {
+  border-left-color: rgba(56, 189, 248, 0.25);
+  color: var(--sel-sub-fg);
+}
+.suite-split-btn.active .suite-split-main:hover,
+.suite-split-btn.active .suite-split-caret:hover,
+.suite-split-btn.menu-open .suite-split-caret {
+  background: rgba(56, 189, 248, 0.08);
+}
+/* When a tab lacks room, its badge is cut short, not its title. */
+.suite-split-title {
+  flex: none;
+}
+.suite-split-sub {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  font-size: 0.71rem;
+  color: var(--fg-secondary);
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid transparent;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.suite-split-btn.active .suite-split-sub {
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.24);
+  border-color: rgba(125, 211, 252, 0.35);
+}
+.suite-variant-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 224px;
+  max-height: 300px;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  border: 1px solid var(--sel-border);
+  border-radius: var(--radius-sub);
+  padding: 5px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.suite-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--fg-secondary);
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.suite-menu-item:hover {
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--fg-primary);
+}
+.suite-menu-item.selected {
+  background: var(--sel-bg);
+  color: var(--sel-sub-fg);
+  font-weight: 600;
+}
+.preset-desc {
+  font-size: 0.82rem;
+  color: var(--fg-muted);
+  margin: 10px 0 0 0;
+}

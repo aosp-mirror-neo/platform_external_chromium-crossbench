@@ -1,0 +1,177 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* Results and upload. */
+
+.result-table-block {
+  margin-bottom: 16px;
+}
+.result-table-heading {
+  margin: 0 0 8px 0;
+  font-size: 0.95rem;
+  color: var(--fg-accent);
+}
+.table-scroll-wrap {
+  overflow-x: auto;
+}
+.score-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sub);
+  overflow: hidden;
+}
+.score-table th, .score-table td {
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.score-table th {
+  background: var(--bg-sunken);
+  color: var(--sel-sub-fg);
+}
+.score-table tr.score-total-row td {
+  font-weight: 700;
+  color: #4ade80;
+  background: rgba(20, 83, 45, 0.3);
+}
+.cell-missing {
+  color: #64748b;
+  user-select: none;
+}
+.result-batch-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.86rem;
+}
+.result-batch-title {
+  font-weight: 600;
+  color: var(--fg-primary);
+}
+.result-table-notes {
+  margin: 0 0 8px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  color: var(--fg-secondary);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.result-table-notes p {
+  margin: 0;
+}
+.result-table-notes p + p {
+  margin-top: 4px;
+}
+.story-results-section {
+  margin-top: 14px;
+}
+.story-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.story-result-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.85rem;
+}
+.story-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.past-batches-section {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+.past-batches-section.no-current-batch {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: none;
+}
+.past-batches-heading {
+  margin: 0 0 10px 0;
+  font-size: 0.92rem;
+  color: var(--fg-muted);
+}
+.past-batch-details {
+  margin-bottom: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sub);
+  background: var(--bg-card);
+  overflow: hidden;
+}
+.past-batch-summary {
+  cursor: pointer;
+  padding: 10px 14px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.past-batch-summary:hover {
+  background: rgba(56, 189, 248, 0.06);
+}
+.past-batch-body {
+  padding: 12px 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+.past-batch-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.upload-result-box {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: rgba(20, 83, 45, 0.3);
+  border: 1px solid #16a34a;
+  color: #86efac;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.86rem;
+}
+.upload-target-input {
+  flex: 1;
+  min-width: 260px;
+}
+.upload-token-input {
+  flex: 1;
+  max-width: 420px;
+  min-width: 220px;
+}
+/* The token field of a failed upload's retry row. */
+.upload-retry-token-input {
+  flex: 1;
+  min-width: 220px;
+}
