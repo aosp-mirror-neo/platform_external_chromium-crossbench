@@ -96,6 +96,7 @@ DUMMY_ROOTS = (
     "httpx",
     "mcp",
     "mobly",
+    "PIL",
     "platformdirs",
     "psutil",
     "pyfakefs",

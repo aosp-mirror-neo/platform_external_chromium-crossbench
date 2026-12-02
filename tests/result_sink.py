@@ -243,6 +243,13 @@ class ResultSinkPlugin:
     return "PYTEST_XDIST_WORKER" in os.environ
 
   @classmethod
+  def _endpoint_url_for(cls, sink_context: _ResultSinkContext) -> str:
+    return (
+      f"http://{sink_context.address}/prpc/luci.resultsink.v1.Sink/"
+      "ReportTestResults"
+    )
+
+  @classmethod
   def from_env(
     cls,
     luci_context: LuciContext | None = None,
@@ -255,12 +262,31 @@ class ResultSinkPlugin:
       return None
     sink_context = luci_context.result_sink
     return cls(
-      sink_url=(
-        f"http://{sink_context.address}/prpc/luci.resultsink.v1.Sink/"
-        "ReportTestResults"
-      ),
+      sink_url=cls._endpoint_url_for(sink_context),
       auth_token=sink_context.auth_token,
     )
+
+  @classmethod
+  def upload_results(
+    cls,
+    results: Sequence[Mapping[str, object]],
+    luci_context: LuciContext | None = None,
+  ) -> int:
+    if not results:
+      return 0
+    if luci_context is None:
+      luci_context = LuciContext.from_env()
+    if not (luci_context and luci_context.result_sink):
+      return 0
+    sink_context = luci_context.result_sink
+    plugin = cls(
+      sink_url=cls._endpoint_url_for(sink_context),
+      auth_token=sink_context.auth_token,
+    )
+    for result in results:
+      plugin._enqueue_result(dict(result))
+    plugin.finish()
+    return plugin._reported_count
 
   @classmethod
   def _create_session(
@@ -367,7 +393,8 @@ class ResultSinkPlugin:
   def enabled(self) -> bool:
     return self._session is not None
 
-  def _build_nav_html(self, rel_path: str) -> str:
+  @classmethod
+  def build_nav_html(cls, rel_path: str) -> str:
     encoded_file = urllib.parse.quote(rel_path, safe="")
     return NAV_HTML_TEMPLATE.format(
       encoded_file=encoded_file,
@@ -398,7 +425,7 @@ class ResultSinkPlugin:
     report: pytest.TestReport,
     rel_path: str,
   ) -> _ArtifactsAndSummary:
-    nav_html = self._build_nav_html(rel_path)
+    nav_html = self.build_nav_html(rel_path)
     if report.outcome == PytestReportOutcome.PASSED:
       return _ArtifactsAndSummary({}, nav_html)
 
@@ -515,12 +542,7 @@ class ResultSinkPlugin:
     if report.when == PytestReportWhen.TEARDOWN:
       self._handle_teardown_report(report)
 
-  def pytest_sessionfinish(
-    self,
-    session: pytest.Session,
-    exitstatus: int,
-  ) -> None:
-    del session, exitstatus
+  def finish(self) -> None:
     if not self.enabled:
       return
     for leftover in self._test_reports.values():
@@ -534,3 +556,11 @@ class ResultSinkPlugin:
       "results to ResultSink.\n"
     )
     sys.stdout.flush()
+
+  def pytest_sessionfinish(
+    self,
+    session: pytest.Session,
+    exitstatus: int,
+  ) -> None:
+    del session, exitstatus
+    self.finish()

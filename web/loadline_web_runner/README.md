@@ -91,15 +91,11 @@ Starts the Vite development server at `http://localhost:5173`.
 
 ### Running Unit Tests
 ```bash
-npm test
+# Run from the Crossbench repo root (uses the bundled third_party/node):
+vpython3 tests/web/runner.py
 ```
-Runs the Vitest unit test suite covering ADB framing, crypto stores, socket
-streams, and worker protocols.
-
-### Type Checking
-```bash
-npx tsc --noEmit
-```
+Runs `tsc --noEmit` and the Vitest unit test suite covering ADB framing,
+crypto stores, socket streams, and worker protocols.
 
 ---
 

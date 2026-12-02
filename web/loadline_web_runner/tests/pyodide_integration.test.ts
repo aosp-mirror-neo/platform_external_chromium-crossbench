@@ -177,6 +177,12 @@ describe('Pyodide Integration Test (Real WebAssembly)', () => {
            if (cmd.includes('dumpsys battery')) {
              return encoder.encode('level: 100\ntemperature: 250\n');
            }
+           if (cmd.includes('dumpsys') && cmd.includes('meminfo')) {
+             return encoder.encode(
+                 'Total RAM: 8,000,000K (status normal)\n' +
+                 ' Free RAM: 4,000,000K (1,000,000K cached pss + ' +
+                 '2,000,000K cached kernel + 1,000,000K free)\n');
+           }
            if (cmd.includes('uname -m'))
              return encoder.encode('aarch64\n');
            if (cmd.includes('which perfetto')) {
