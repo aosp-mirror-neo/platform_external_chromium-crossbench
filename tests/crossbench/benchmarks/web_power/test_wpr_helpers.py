@@ -4,6 +4,7 @@
 
 import json
 import unittest
+from unittest import mock
 
 from crossbench import path as pth
 from crossbench.benchmarks.web_power.wpr_helpers import WprBannerDismisser
@@ -11,6 +12,24 @@ from tests import test_helper
 
 
 class WprBannerDismisserTestCase(unittest.TestCase):
+  def test_read_metadata(self) -> None:
+    host_platform = mock.Mock()
+    host_platform.sh_stdout.return_value = "Main URL: https://www.cnn.com\n"
+    httparchive_path = pth.LocalPath("/tmp/httparchive")
+    archive_path = pth.LocalPath("/tmp/archive.wprgo")
+
+    with mock.patch(
+      "crossbench.benchmarks.web_power.wpr_helpers.WprGoFinder"
+    ) as finder:
+      finder.return_value.httparchive.return_value = httparchive_path
+      metadata = WprBannerDismisser.read_metadata(host_platform, archive_path)
+
+    self.assertEqual(metadata, "Main URL: https://www.cnn.com\n")
+    finder.assert_called_once_with(host_platform)
+    host_platform.sh_stdout.assert_called_once_with(
+      httparchive_path, "read-metadata", archive_path
+    )
+
   def test_create_rules_with_role(self) -> None:
     metadata = 'Dismisser target: a,button,"Agree",https://www.cnn.com/'
     res = WprBannerDismisser.create_rules(metadata)

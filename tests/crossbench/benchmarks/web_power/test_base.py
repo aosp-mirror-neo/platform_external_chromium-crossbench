@@ -1128,7 +1128,7 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
     super().setUp()
     # Mock WprGoFinder.httparchive() to point to /tmp/httparchive
     wpr_go_finder_patcher = mock.patch(
-      "crossbench.benchmarks.web_power.base.WprGoFinder"
+      "crossbench.benchmarks.web_power.wpr_helpers.WprGoFinder"
     )
     self.mock_finder = wpr_go_finder_patcher.start()
     self.addCleanup(wpr_go_finder_patcher.stop)

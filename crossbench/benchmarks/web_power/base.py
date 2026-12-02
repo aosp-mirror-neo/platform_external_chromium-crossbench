@@ -32,7 +32,6 @@ from crossbench.cli.config.network import NetworkConfig, NetworkType
 from crossbench.cli.parser import CBArgumentParser
 from crossbench.cli.subcommand.setup_wpr_ethernet import HOST_IP
 from crossbench.device_config import RequiredDeviceConfig
-from crossbench.helper.path_finder import WprGoFinder
 from crossbench.network.replay.wpr import WprReplayNetwork
 from crossbench.parse import (
   DurationParser,
@@ -57,7 +56,6 @@ if TYPE_CHECKING:
   from crossbench.cli.config.browser import BrowserConfig
   from crossbench.flags.base import Flags
   from crossbench.plt.base import Platform
-  from crossbench.plt.types import ListCmdArgs
   from crossbench.runner.groups.session import BrowserSessionRunGroup
   from crossbench.runner.run import Run
   from crossbench.runner.runner import Runner
@@ -546,23 +544,14 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
       network.set_archive_path(local_archive_path)
 
     if network.archive_path:
-      httparchive_path = WprGoFinder(session.host_platform).httparchive()
-      self._setup_single_wpr_transformation(
-        session.host_platform, network, httparchive_path
-      )
+      self._setup_single_wpr_transformation(session.host_platform, network)
 
   def _setup_single_wpr_transformation(
-    self,
-    host_platform: Platform,
-    network: WprReplayNetwork,
-    httparchive_path: pth.LocalPath,
+    self, host_platform: Platform, network: WprReplayNetwork
   ) -> None:
-    args: ListCmdArgs = [
-      httparchive_path,
-      "read-metadata",
-      network.archive_path,
-    ]
-    metadata = host_platform.sh_stdout(*args)
+    metadata = WprBannerDismisser.read_metadata(
+      host_platform, network.archive_path
+    )
     if res := WprBannerDismisser.create_rules(metadata):
       js_payload, target_url = res
       rules_file = WprBannerDismisser.serialize_rules(js_payload, target_url)

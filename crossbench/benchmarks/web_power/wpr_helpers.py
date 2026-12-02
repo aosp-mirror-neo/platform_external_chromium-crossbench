@@ -6,9 +6,13 @@ import atexit
 import json
 import re
 import tempfile
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from crossbench import path as pth
+from crossbench.helper.path_finder import WprGoFinder
+
+if TYPE_CHECKING:
+  from crossbench.plt.base import Platform
 
 _ENCODING: Final = "utf-8"
 
@@ -40,6 +44,15 @@ class WprBannerDismisser:
     The banner dismisser uses a MutationObserver to wait for the element
     to appear on the page and click it.
   """
+
+  @classmethod
+  def read_metadata(
+    cls, host_platform: Platform, archive_path: pth.LocalPath
+  ) -> str:
+    httparchive_path = WprGoFinder(host_platform).httparchive()
+    return host_platform.sh_stdout(
+      httparchive_path, "read-metadata", archive_path
+    )
 
   @classmethod
   def create_rules(cls, metadata: str) -> tuple[str, str] | None:
