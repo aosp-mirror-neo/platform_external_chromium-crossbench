@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy - Crossbench Web Runner</title>
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <style>
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        background-color: #0f172a;
+        color: #f8fafc;
+        line-height: 1.6;
+      }
+      body {
+        margin: 0;
+        padding: 32px 16px;
+        display: flex;
+        justify-content: center;
+      }
+      .container {
+        max-width: 860px;
+        width: 100%;
+        background: #1e293b;
+        border-radius: 12px;
+        padding: 40px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+        border: 1px solid #334155;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        border-bottom: 1px solid #334155;
+        padding-bottom: 24px;
+        margin-bottom: 32px;
+      }
+      .logo {
+        height: 64px;
+        width: auto;
+        border-radius: 10px;
+      }
+      h1 {
+        margin: 0 0 6px 0;
+        font-size: 1.8rem;
+        color: #f8fafc;
+      }
+      .subtitle {
+        color: #94a3b8;
+        font-size: 0.95rem;
+        margin: 0;
+      }
+      .effective-date {
+        display: inline-block;
+        background: #0f172a;
+        color: #38bdf8;
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 0.85rem;
+        font-weight: 500;
+        margin-top: 8px;
+        border: 1px solid #334155;
+      }
+      h2 {
+        color: #38bdf8;
+        font-size: 1.3rem;
+        margin-top: 32px;
+        margin-bottom: 12px;
+        border-bottom: 1px solid #334155;
+        padding-bottom: 6px;
+      }
+      h3 {
+        color: #e2e8f0;
+        font-size: 1.05rem;
+        margin-top: 20px;
+        margin-bottom: 8px;
+      }
+      p, li {
+        color: #cbd5e1;
+        font-size: 0.95rem;
+      }
+      ul {
+        padding-left: 24px;
+        margin: 10px 0;
+      }
+      li {
+        margin-bottom: 6px;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        background: #0f172a;
+        color: #38bdf8;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 0.9em;
+        border: 1px solid #334155;
+      }
+      .callout {
+        background: #0f172a;
+        border-left: 4px solid #38bdf8;
+        padding: 16px;
+        border-radius: 0 8px 8px 0;
+        margin: 20px 0;
+        border-top: 1px solid #334155;
+        border-right: 1px solid #334155;
+        border-bottom: 1px solid #334155;
+      }
+      .callout p {
+        margin: 0;
+      }
+      .callout-title {
+        font-weight: 600;
+        color: #f8fafc;
+        margin-bottom: 6px !important;
+      }
+      a {
+        color: #38bdf8;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      a:hover {
+        color: #7dd3fc;
+      }
+      .footer {
+        margin-top: 40px;
+        padding-top: 20px;
+        border-top: 1px solid #334155;
+        text-align: center;
+        color: #64748b;
+        font-size: 0.85rem;
+      }
+      .nav-back {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #94a3b8;
+        text-decoration: none;
+        font-size: 0.9rem;
+        margin-bottom: 16px;
+      }
+      .nav-back:hover {
+        color: #38bdf8;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <a href="/" class="nav-back">&larr; Back to Crossbench Web Runner</a>
+
+      <div class="header">
+        <img src="/logo.svg" alt="Crossbench Web Runner Logo" class="logo" />
+        <div>
+          <h1>Privacy Policy</h1>
+          <p class="subtitle">Crossbench Web Runner</p>
+          <div class="effective-date">Effective Date: November 20, 2026</div>
+        </div>
+      </div>
+
+      <section>
+        <h2>1. Introduction and Overview</h2>
+        <p>
+          This Privacy Policy describes how <strong>Crossbench Web Runner</strong> (part of the open-source
+          <a href="https://chromium.googlesource.com/crossbench" target="_blank" rel="noopener noreferrer">Crossbench</a>
+          performance benchmarking suite) accesses, uses, stores, and protects user data when you use the application.
+        </p>
+        <p>
+          Crossbench Web Runner is a client-side web application designed to run browser performance benchmarks
+          (such as LoadLine 2, Web Power, Speedometer, JetStream, and MotionMark) directly within modern web browsers
+          using WebAssembly (Pyodide and Perfetto Trace Processor) and WebUSB.
+        </p>
+      </section>
+
+      <section>
+        <h2>2. Google User Data Accessed and Collected</h2>
+        <p>
+          Crossbench Web Runner requests authorization via Google Identity Services (OAuth 2.0) solely to enable
+          access to benchmark test fixtures and user-initiated result uploads in Google Cloud Storage.
+        </p>
+        <p>Specifically, the application interacts with the following data:</p>
+        <ul>
+          <li>
+            <strong>OAuth 2.0 Read-Only Scope:</strong> <code>https://www.googleapis.com/auth/devstorage.read_only</code>
+            (Read-only access to Google Cloud Storage to download required test archives).
+          </li>
+          <li>
+            <strong>OAuth 2.0 Read-Write Scope (Optional):</strong> <code>https://www.googleapis.com/auth/devstorage.read_write</code>
+            (Requested only when you explicitly choose to authorize write access or upload a completed benchmark result archive to a target Google Cloud Storage bucket).
+          </li>
+          <li>
+            <strong>Google Account Email:</strong> The <code>openid</code> and <code>email</code> scopes are requested so that Google's <code>tokeninfo</code> endpoint can be queried
+            solely to verify token validity, display which account is signed in (e.g., <code>alice@example.com</code>) in the user interface, and renew your session for the same account without asking you to choose it again. The email address and Google's opaque account ID are kept only in your browser's local storage, alongside the session, and are removed when you sign out.
+          </li>
+          <li>
+            <strong>Google Cloud Storage Objects:</strong> Access to download pre-recorded website archives
+            (Web Page Replay <code>.wprgo</code> archive files, such as <code>gs://chrome-partner-loadline/...</code>)
+            used as deterministic test fixtures during benchmark runs, and—only upon your explicit action—to upload
+            packaged benchmark result archives (<code>&lt;uuid&gt;.tar.gz</code>) to your specified <code>gs://</code> bucket.
+          </li>
+        </ul>
+
+        <div class="callout">
+          <p class="callout-title">What We Do NOT Collect</p>
+          <p>
+            Beyond the account email address described above, Crossbench Web Runner does <strong>not</strong> access, collect, or store any personal user information,
+            Google Drive files, Gmail messages, contacts, calendar events, photos, browsing history, or private data.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <h2>3. Purpose and Use of Google User Data</h2>
+        <p>
+          Access to Google Cloud Storage is used strictly for the following user-initiated benchmarking purposes:
+        </p>
+        <ul>
+          <li>
+            <strong>Downloading Benchmark Workload Archives:</strong> Benchmarks such as LoadLine 2 and Web Power reproduce
+            real-world web browsing scenarios using recorded Web Page Replay (<code>.wprgo</code>) archives hosted in
+            authorized Google Cloud Storage buckets. The application uses the read-only OAuth token to authenticate
+            direct browser downloads of these archive files so they can be replayed during local benchmark runs.
+          </li>
+          <li>
+            <strong>Uploading Benchmark Results (Optional):</strong> When you explicitly click an upload button and specify a
+            destination <code>gs://</code> bucket (such as <code>gs://web-power-crossbench-export/</code>), the application uses
+            the read-write OAuth token to upload the generated Crossbench result archive directly from your browser to Google Cloud Storage.
+          </li>
+        </ul>
+        <p>
+          We do not use Google user data for any other purpose, including advertising, marketing, analytics, profiling,
+          or tracking.
+        </p>
+      </section>
+
+      <section>
+        <h2>4. Data Storage, Retention, and Processing</h2>
+        <p>
+          Crossbench Web Runner is an entirely <strong>client-side</strong> application running in your web browser.
+        </p>
+        <ul>
+          <li>
+            <strong>No Server-Side Transmission:</strong> The application does not operate a developer backend server.
+            OAuth tokens, downloaded archives, and benchmark results are never transmitted to, processed by, or stored on
+            any third-party or intermediary servers. All Google API requests are sent directly from your browser to Google's
+            official endpoints (<code>accounts.google.com</code>, <code>storage.googleapis.com</code>, and <code>oauth2.googleapis.com</code>).
+          </li>
+          <li>
+            <strong>Local Token Storage:</strong> Temporary OAuth 2.0 session tokens issued by Google Identity Services
+            are stored locally on your device in browser <code>localStorage</code> to maintain authentication across page
+            reloads. Manually pasted command-line access tokens remain strictly in browser memory for the active tab session.
+          </li>
+          <li>
+            <strong>Local Archive &amp; Key Caching:</strong> Downloaded benchmark archive files (<code>.wprgo</code>) and
+            locally generated WebADB RSA keys (used to authenticate over USB with your connected Android device) are stored
+            locally on your device in your browser's IndexedDB storage.
+          </li>
+          <li>
+            <strong>Local UI Preferences:</strong> Non-sensitive UI preferences (selected benchmark, CLI flag tweaks, and the
+            serial number of the last connected USB device for one-click reconnection) are stored locally in your browser's
+            <code>localStorage</code> and never leave your device.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>5. Data Sharing and Disclosure</h2>
+        <p>
+          Crossbench Web Runner does <strong>not</strong> sell, rent, trade, license, or share any user data or Google
+          account information with third parties.
+        </p>
+        <p>
+          No analytics trackers, third-party advertising SDKs, or external monitoring services are embedded in the application.
+        </p>
+      </section>
+
+      <section>
+        <h2>6. User Control, Data Deletion, and Revocation</h2>
+        <p>
+          You have full control over your data and authentication sessions at all times:
+        </p>
+        <ul>
+          <li>
+            <strong>Sign Out / Clear Tokens:</strong> You can click the <strong>Sign Out</strong> button in the application
+            interface at any time to immediately purge stored OAuth access tokens and session details from your browser's
+            <code>localStorage</code> and memory.
+          </li>
+          <li>
+            <strong>Evict Cached Archives:</strong> You can evict cached Google Cloud Storage <code>.wprgo</code> archive files
+            directly from the archive checklist in the application interface to remove them from your browser's IndexedDB storage.
+          </li>
+          <li>
+            <strong>Revoke Account Permissions:</strong> You can revoke Crossbench Web Runner's access to your Google Account
+            at any time by visiting your
+            <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account Third-Party Apps &amp; Services Settings</a>.
+          </li>
+          <li>
+            <strong>Clear Browser Storage:</strong> Clearing your browser site data for this domain will delete all locally
+            stored OAuth sessions, cached benchmark archives, WebADB keys, and saved UI preferences.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>7. Google API Services User Data Policy Compliance</h2>
+        <div class="callout">
+          <p class="callout-title">Google Limited Use Disclosure</p>
+          <p>
+            Crossbench Web Runner's use and transfer to any other app of information received from Google APIs will adhere to the
+            <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>,
+            including the Limited Use requirements.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <h2>8. Security Safeguards</h2>
+        <p>
+          We employ industry-standard technical measures to safeguard your session and data:
+        </p>
+        <ul>
+          <li>All communication with Google APIs is encrypted in transit using Transport Layer Security (HTTPS).</li>
+          <li>Strict Content-Security-Policy (CSP), Cross-Origin-Opener-Policy (COOP), and Cross-Origin-Embedder-Policy (COEP) headers are configured to isolate application execution.</li>
+          <li>OAuth access tokens are short-lived (typically expiring within 1 hour) and are managed according to Google Identity Services best practices.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>9. Updates to This Policy</h2>
+        <p>
+          We may update this Privacy Policy from time to time to reflect changes in our practices or legal obligations.
+          Any revisions will be posted on this page with an updated Effective Date.
+        </p>
+      </section>
+
+      <section>
+        <h2>10. Contact Information</h2>
+        <p>
+          If you have questions, concerns, or feedback regarding this Privacy Policy or the data practices of Crossbench Web Runner,
+          please contact the Crossbench team at:
+        </p>
+        <p>
+          <a href="mailto:crossbench@chromium.org">crossbench@chromium.org</a>
+        </p>
+        <p>
+          You can also view the source code and documentation in the
+          <a href="https://chromium.googlesource.com/crossbench" target="_blank" rel="noopener noreferrer">Crossbench Project Repository</a>.
+        </p>
+      </section>
+
+      <div class="footer">
+        <p>&copy; 2026 The Chromium Authors. Open-source under BSD-style license.</p>
+        <p><a href="/">Crossbench Web Runner Home</a> &bull; <a href="/privacy.html">Privacy Policy</a></p>
+      </div>
+    </div>
+  </body>
+</html>
