@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Google Sign-In - Crossbench Web Runner</title>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <link rel="stylesheet" href="/src/styles/auth.css" />
+  </head>
+  <body>
+    <div class="card">
+      <div id="loading-spinner" class="spinner" hidden></div>
+      <h3>Google Cloud Storage Authorization</h3>
+      <div id="status-text" class="status">Click below to authorize Crossbench Web Runner.</div>
+      <button id="btn-signin" type="button" class="btn">
+        <span>Continue with Google</span>
+      </button>
+      <div id="error-text" class="error" hidden></div>
+      <div class="footnote">
+        <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+      </div>
+    </div>
+    <script type="module" src="/src/auth_popup.ts"></script>
+  </body>
+</html>
