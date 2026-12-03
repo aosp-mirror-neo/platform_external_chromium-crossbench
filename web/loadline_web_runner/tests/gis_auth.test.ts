@@ -491,20 +491,25 @@ describe('Google Identity Services (GIS) OAuth 2.0 Auth', () => {
          expect(status.displayText).toBe('Manual Token Set');
 
          // 3. Valid GIS token with email
-         const validSession: GisAuthSession = {
-           accessToken: 'mock_token_valid_gis',
-           tokenType: 'Bearer',
-           expiresAt: Date.now() + 50 * 60 * 1000,  // 50 mins left
-           scope: DEFAULT_GCS_READONLY_SCOPE,
-           userEmail: 'user@google.com',
-         };
-         setStoredAuthSession(validSession);
-         status = authManager.getAuthStatus();
-         expect(status.type).toBe('gis');
-         expect(status.email).toBe('user@google.com');
-         expect(status.displayText)
-             .toContain('Authenticated (user@google.com)');
-         expect(status.displayText).toContain('50m left');
+         vi.useFakeTimers();
+         try {
+           const validSession: GisAuthSession = {
+             accessToken: 'mock_token_valid_gis',
+             tokenType: 'Bearer',
+             expiresAt: Date.now() + 50 * 60 * 1000,  // 50 mins left
+             scope: DEFAULT_GCS_READONLY_SCOPE,
+             userEmail: 'user@google.com',
+           };
+           setStoredAuthSession(validSession);
+           status = authManager.getAuthStatus();
+           expect(status.type).toBe('gis');
+           expect(status.email).toBe('user@google.com');
+           expect(status.displayText)
+               .toContain('Authenticated (user@google.com)');
+           expect(status.displayText).toContain('50m left');
+         } finally {
+           vi.useRealTimers();
+         }
 
          // 4. Expired GIS token
          const expiredSession: GisAuthSession = {
