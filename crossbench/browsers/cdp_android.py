@@ -3,6 +3,7 @@
 # found in the LICENSE file.
 
 import atexit
+import datetime as dt
 import json
 import logging
 import shlex
@@ -20,7 +21,7 @@ from crossbench.plt.android_adb import AndroidAdbPlatform
 from crossbench.plt.base import SubprocessError
 
 if TYPE_CHECKING:
-  import datetime as dt
+  import re
 
   from crossbench import path as pth
   from crossbench.browsers.settings import Settings
@@ -266,6 +267,56 @@ class CdpAndroidBrowser(ChromiumBased):
   @override
   def switch_to_new_tab(self) -> None:
     self._open_new_tab()
+
+  @override
+  def clear_cache(self) -> None:
+    self._send_cdp("Network.clearBrowserCache")
+    self._send_cdp("Network.clearBrowserCookies")
+
+  @override
+  def close_tab(
+    self,
+    title: re.Pattern | None = None,
+    url: re.Pattern | None = None,
+    tab_index: int | None = None,
+    relative_tab_index: int | None = None,
+    timeout: dt.timedelta = dt.timedelta(seconds=0),
+  ) -> None:
+    del timeout
+    if relative_tab_index is not None:
+      raise NotImplementedError("Closing by relative index is not supported.")
+    if title is None and url is None and tab_index is None:
+      raise NotImplementedError("Closing the current tab is not supported.")
+    if tab_index is not None and tab_index < 0:
+      raise NotImplementedError("Closing by negative index is not supported.")
+    tabs = self._tabs()
+    if tab_index is not None:
+      tabs = tabs[tab_index : tab_index + 1]
+    for tab in tabs:
+      if self._tab_matches(tab, title, url):
+        self._send_cdp("Target.closeTarget", {"targetId": tab["targetId"]})
+        return
+    raise RuntimeError(f"No tab matches {tab_index=} {title=} {url=}.")
+
+  def _tabs(self) -> list[JsonDict]:
+    res = self._send_cdp("Target.getTargets")
+    result = res.get("result")
+    assert isinstance(result, dict), f"Invalid Target.getTargets result: {res}"
+    targets = result.get("targetInfos")
+    assert isinstance(targets, list), f"Invalid targetInfos: {result}"
+    return [
+      target
+      for target in targets
+      if isinstance(target, dict) and target.get("type") == "page"
+    ]
+
+  @staticmethod
+  def _tab_matches(
+    tab: JsonDict, title: re.Pattern | None, url: re.Pattern | None
+  ) -> bool:
+    if title is not None and not title.search(str(tab.get("title", ""))):
+      return False
+    return url is None or bool(url.search(str(tab.get("url", ""))))
 
   def _open_new_tab(self, url: str = "about:blank") -> None:
     self.platform.switch_to_new_tab(url)

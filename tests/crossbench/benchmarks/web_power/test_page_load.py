@@ -4,7 +4,7 @@
 
 import argparse
 import datetime as dt
-from typing import override
+from typing import TYPE_CHECKING, override
 from unittest import mock
 
 from crossbench.action_runner.action.enums import WindowTarget
@@ -13,11 +13,51 @@ from crossbench.benchmarks.web_power.page_load import (
   WebPowerPageLoadBenchmark,
   WebPowerPageLoadStory,
 )
+from crossbench.browsers.chromium.devtools import DevToolsCommandResult
 from tests import test_helper
 from tests.crossbench.base import BaseCrossbenchTestCase
 from tests.crossbench.benchmarks.web_power.test_base import (
   BaseWebPowerBenchmarkTestCase,
 )
+from tests.crossbench.browsers.test_cdp_android import (
+  MockDevToolsRemoteClient,
+  create_cdp_android_browser,
+)
+
+if TYPE_CHECKING:
+  from crossbench.types import JsonDict
+
+
+class FakeChromeDevTools(MockDevToolsRemoteClient):
+  """Keeps track of the open tabs and of cache clears, as Chrome would."""
+
+  def __init__(self) -> None:
+    super().__init__()
+    self.tabs: list[str] = []
+    self.cache_clears: int = 0
+
+  @override
+  def send_command(
+    self, command_payload: dict[str, object]
+  ) -> DevToolsCommandResult:
+    result: JsonDict = {}
+    match command_payload["method"]:
+      case "Target.getTargets":
+        result["targetInfos"] = [
+          {"targetId": tab, "type": "page"} for tab in self.tabs
+        ]
+      case "Target.closeTarget":
+        params = command_payload["params"]
+        assert isinstance(params, dict)
+        self.tabs.remove(params["targetId"])
+      case "Network.clearBrowserCache":
+        self.cache_clears += 1
+    return DevToolsCommandResult(True, {"id": 1, "result": result})
+
+  @override
+  def switch_to_new_tab(self, url: str = "about:blank") -> str:
+    self.tabs.append(f"tab-{self.get_next_id()}")
+    return "mock_session_id"
 
 
 class WebPowerPageLoadStoryTestCase(BaseCrossbenchTestCase):
@@ -98,6 +138,24 @@ class WebPowerPageLoadStoryTestCase(BaseCrossbenchTestCase):
       story.run(mock_run)
 
     self.assertEqual(tracker.tabs, 2)
+
+  def test_run_on_cdp_android_browser(self) -> None:
+    story = WebPowerPageLoadStory(
+      name_suffix="test",
+      site_config=WebPowerSiteConfig(url="https://test.com"),
+      page_load_count=3,
+    )
+    devtools = FakeChromeDevTools()
+    mock_run = self.mock_run(browser=create_cdp_android_browser(devtools))
+
+    story.setup(mock_run)
+    first_tab = list(devtools.tabs)
+    story.run(mock_run)
+
+    # Each load clears the cache, and replaces the tab with a new one.
+    self.assertEqual(devtools.cache_clears, 3)
+    self.assertEqual(len(devtools.tabs), 1)
+    self.assertNotEqual(devtools.tabs, first_tab)
 
 
 class WebPowerPageLoadBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):

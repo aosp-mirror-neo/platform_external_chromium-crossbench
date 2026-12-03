@@ -4,6 +4,7 @@
 
 import contextlib
 import datetime as dt
+import re
 from typing import Any, Iterator, Mapping
 from unittest import mock
 
@@ -70,32 +71,40 @@ class MockDevToolsRemoteClient:
     return "mock_session_id"
 
 
+def create_cdp_android_browser(
+  devtools: MockDevToolsRemoteClient,
+) -> CdpAndroidBrowser:
+  """Returns a browser on a mock device, whose DevTools is `devtools`."""
+  mock_adb = mock.Mock()
+  mock_adb.serial_id = "mock-android"
+  mock_adb.dumpsys.return_value = "versionName=130.0.6723.58"
+  platform = AndroidAdbPlatform(
+    LinuxMockPlatform(),
+    device_identifier="mock-android",
+    adb=mock_adb,
+  )
+  platform._devtools_client = devtools  # type: ignore[assignment]
+  platform.app_path_to_package = (  # type: ignore[method-assign]
+    mock.Mock(return_value="com.android.chrome")
+  )
+  return CdpAndroidBrowser(
+    label="cdp-chrome",
+    path=platform.path("/system/app/Chrome.apk"),
+    settings=Settings(platform=platform),
+  )
+
+
 class CdpAndroidBrowserTest(CrossbenchFakeFsTestCase):
   __test__ = True
 
   def setUp(self) -> None:
     super().setUp()
-    self.host_platform = LinuxMockPlatform()
-    mock_adb = mock.Mock()
-    mock_adb.serial_id = "mock-android"
-    mock_adb.dumpsys.return_value = "versionName=130.0.6723.58"
-    self.platform = AndroidAdbPlatform(
-      self.host_platform,
-      device_identifier="mock-android",
-      adb=mock_adb,
-    )
     self.mock_devtools = MockDevToolsRemoteClient()
-    self.platform._devtools_client = (
-      self.mock_devtools  # type: ignore[assignment]
-    )
-    self.platform.app_path_to_package = (  # type: ignore[method-assign]
-      mock.Mock(return_value="com.android.chrome")
-    )
-    self.browser = CdpAndroidBrowser(
-      label="cdp-chrome",
-      path=self.platform.path("/system/app/Chrome.apk"),
-      settings=Settings(platform=self.platform),
-    )
+    self.browser = create_cdp_android_browser(self.mock_devtools)
+    platform = self.browser.platform
+    assert isinstance(platform, AndroidAdbPlatform)
+    self.platform = platform
+    self.host_platform = platform.host_platform
 
   def test_attributes(self) -> None:
     attrs = CdpAndroidBrowser.attributes()
@@ -263,6 +272,54 @@ class CdpAndroidBrowserTest(CrossbenchFakeFsTestCase):
     )
     url = self.browser.current_url
     self.assertEqual(url, "https://example.com")
+
+  def test_close_tab_by_index(self) -> None:
+    self._respond_with_tabs("https://a.test", "https://b.test")
+    self.browser.close_tab(tab_index=1)
+    self.assertEqual(self._closed_tabs(), ["https://b.test"])
+
+  def test_close_tab_by_url(self) -> None:
+    self._respond_with_tabs("https://a.test", "https://b.test")
+    self.browser.close_tab(url=re.compile(r"b\.test"))
+    self.assertEqual(self._closed_tabs(), ["https://b.test"])
+
+  def test_close_tab_by_title(self) -> None:
+    self._respond_with_tabs("https://a.test", "https://b.test")
+    self.browser.close_tab(title=re.compile(r"^Title of https://b"))
+    self.assertEqual(self._closed_tabs(), ["https://b.test"])
+
+  def test_close_tab_without_match(self) -> None:
+    self._respond_with_tabs("https://a.test")
+    with self.assertRaises(RuntimeError):
+      self.browser.close_tab(tab_index=1)
+    with self.assertRaises(RuntimeError):
+      self.browser.close_tab(url=re.compile(r"b\.test"))
+    self.assertEqual(self._closed_tabs(), [])
+
+  def test_close_tab_unsupported_selectors(self) -> None:
+    with self.assertRaises(NotImplementedError):
+      self.browser.close_tab()
+    with self.assertRaises(NotImplementedError):
+      self.browser.close_tab(relative_tab_index=1)
+    with self.assertRaises(NotImplementedError):
+      self.browser.close_tab(tab_index=-1)
+    self.assertEqual(self._sent_methods(), [])
+
+  def _respond_with_tabs(self, *urls: str) -> None:
+    # A tab's id is its URL. Only targets of type "page" are tabs.
+    targets = [{"targetId": "worker", "type": "service_worker", "url": ""}]
+    targets += [
+      {"targetId": url, "type": "page", "url": url, "title": f"Title of {url}"}
+      for url in urls
+    ]
+    self._respond_with({"targetInfos": targets})
+
+  def _closed_tabs(self) -> list[str]:
+    return [
+      cmd["params"]["targetId"]
+      for cmd in self.mock_devtools.commands
+      if cmd["method"] == "Target.closeTarget"
+    ]
 
   def _sent_methods(self) -> list[str]:
     return [cmd["method"] for cmd in self.mock_devtools.commands]
