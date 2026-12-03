@@ -22,13 +22,13 @@ LANGUAGE_MODEL_QUALITY_API: Final[BlinkAIApiConfig] = BlinkAIApiConfig.create(
   default_model=LANGUAGE_MODEL_API.default_model,
   default_substories=(
     "mmlu",
-    "vizwiz",
+    "mmmu",
     "librispeech",
   ),
   models=LANGUAGE_MODEL_API.models,
   substories=(
     BlinkAISubstoryConfig("mmlu"),
-    BlinkAISubstoryConfig("vizwiz"),
+    BlinkAISubstoryConfig("mmmu"),
     BlinkAISubstoryConfig("librispeech"),
   ),
   substory_duration=dt.timedelta(minutes=5),

@@ -495,7 +495,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     story = stories[0]
     self.assertEqual(story.api_name, "language_model_quality")
     self.assertEqual(story.api_config.js_global, "LanguageModel")
-    self.assertEqual(story.substories, ("mmlu", "vizwiz", "librispeech"))
+    self.assertEqual(story.substories, ("mmlu", "mmmu", "librispeech"))
     self.assertIn("AIPromptAPIParams", story.required_features)
     self.assertNotIn(
       "OnDeviceModelIdleTimeout:on_device_model_idle_timeout/10s",
@@ -505,12 +505,12 @@ class BlinkAITestCase(helper.SubStoryTestCase):
       story.url_params,
       {
         "api": "language_model_quality",
-        "stories": "mmlu,vizwiz,librispeech",
+        "stories": "mmlu,mmmu,librispeech",
       },
     )
 
   def test_quality_stories_extend_slow_duration(self) -> None:
-    quality_names = ["mmlu", "vizwiz", "librispeech"]
+    quality_names = ["mmlu", "mmmu", "librispeech"]
     single_default = self.story_cls.from_names(["language_model"])[0]
     combined_story = self.story_cls.from_names(
       quality_names, api_name="language_model_quality"
