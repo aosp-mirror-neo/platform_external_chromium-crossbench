@@ -652,4 +652,46 @@ json.dumps({
        expect(report.empty).toBe('');
      },
      60_000);
+
+  it('passes a user gesture on to the device\'s DevTools', async () => {
+    const sendCdpCommand = vi.fn().mockReturnValue(
+        JSON.stringify({result: {type: 'number', value: 42}}));
+    const engine = new PyodideEngine({
+      runtime: nodePyodideRuntime,
+      assets: nodeBinAssetLoader,
+      device: createStubWebAdbDevice({
+        // Crossbench asks the device which packages it has, and for the
+        // browser's version.
+        shell: (cmd: string) => new TextEncoder().encode(
+            cmd.includes('list packages') ? 'package:com.android.chrome\n' :
+                                            'versionName=158.0.8127.42\n'),
+        sendCdpCommand,
+      }),
+    });
+    await engine.init();
+    engine.mountFiles(readCrossbenchFilesFromDisk());
+
+    const value = await engine.runScript(`
+from crossbench.browsers.cdp_android import CdpAndroidBrowser
+from crossbench.browsers.settings import Settings
+from crossbench.plt.pyodide_adb import PyodideAndroidAdbPlatform
+
+platform = PyodideAndroidAdbPlatform()
+browser = CdpAndroidBrowser(
+    label="cdp-chrome",
+    path=platform.path("com.android.chrome"),
+    settings=Settings(platform=platform),
+)
+browser.js_with_user_gesture("return 42;")
+`);
+    expect(Number(value)).toBe(42);
+
+    const [method, params] = sendCdpCommand.mock.calls.at(-1)!;
+    expect(method).toBe('Runtime.evaluate');
+    expect(JSON.parse(String(params))).toEqual({
+      expression: '(function(){return 42;}).apply(window, [])',
+      returnByValue: true,
+      userGesture: true,
+    });
+  }, 60_000);
 });
