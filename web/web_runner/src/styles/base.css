@@ -81,6 +81,12 @@
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
+/* The page grows past the window once the app has loaded. Always keeping the
+ * vertical scrollbar's space stops the centered content from shifting
+ * sideways when that happens. */
+html {
+  overflow-y: scroll;
+}
 body {
   margin: 0;
   padding: 24px 16px;
