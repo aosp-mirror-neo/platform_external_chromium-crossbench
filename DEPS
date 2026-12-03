@@ -65,7 +65,7 @@ vars = {
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling tsproxy
   # and whatever else without interference from each other.
-  'buildtools_revision': '12617342e24aa09b1bac98a898cdab7643192a93',
+  'buildtools_revision': '1ca6a1cbdd1d2f3b47469756602e03a089fcff8d',
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling tsproxy
   # and whatever else without interference from each other.
