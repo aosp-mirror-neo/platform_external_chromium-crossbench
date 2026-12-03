@@ -87,6 +87,21 @@ describe('Basic / Advanced switch', () => {
     expect(checked()).toEqual(['advanced']);
   });
 
+  it('keeps the real page\'s switch hidden until the mode is applied', () => {
+    loadIndexHtmlBody();
+    const modeSwitch = document.getElementById('ui-mode-switch')!;
+    // The stylesheet hides a pending switch, while keeping its space. No
+    // mode is selected yet, so there is none to move away from.
+    expect(modeSwitch.classList.contains('pending')).toBe(true);
+    expect(checked()).toEqual([]);
+
+    const storage = new FakeStorage();
+    storage.setItem(UI_MODE_STORAGE_KEY, 'advanced');
+    bindUiModeSwitch(document, storage);
+    expect(modeSwitch.classList.contains('pending')).toBe(false);
+    expect(checked()).toEqual(['advanced']);
+  });
+
   it('falls back to Basic on unknown stored data or no storage', () => {
     const storage = new FakeStorage();
     storage.setItem(UI_MODE_STORAGE_KEY, 'expert');

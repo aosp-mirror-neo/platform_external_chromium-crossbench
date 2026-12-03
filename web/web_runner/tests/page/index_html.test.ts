@@ -17,6 +17,9 @@ describe('index.html', () => {
          'Configuration subsections',
      () => {
        const header = document.querySelector('header.app-header')!;
+       // The logo is inline: an image file would arrive after the first paint.
+       expect(header.querySelector('svg.app-logo')).not.toBeNull();
+       expect(header.querySelector('img')).toBeNull();
        const modeSwitch = document.getElementById('ui-mode-switch')!;
        const engineBadge = document.getElementById('engine-status-badge')!;
        expect(header.contains(modeSwitch)).toBe(true);

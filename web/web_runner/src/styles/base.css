@@ -134,12 +134,6 @@ body {
 .app-pending > footer {
   display: none !important;
 }
-#app-loading-note {
-  display: none;
-}
-.app-pending > #app-loading-note {
-  display: block;
-}
 .card {
   background: var(--bg-card);
   padding: 18px 20px;
@@ -417,6 +411,15 @@ input.modified {
 .segmented.compact button {
   padding: 4px 11px;
   font-size: 0.79rem;
+}
+/* Until the page knows which choice is remembered. The space is kept, so
+ * that nothing moves when the control shows, and the choice is taken without
+ * the fade, so that the control shows in its final state. */
+.segmented.pending {
+  visibility: hidden;
+}
+.segmented.pending button {
+  transition: none;
 }
 /* How many settings made in Advanced are in effect, on its button. */
 .mode-count {

@@ -11,18 +11,25 @@
   <body>
     <div id="app-container" class="container app-pending" data-ui-mode="basic" data-theme="classic">
       <header class="app-header">
-        <img src="/logo.svg" alt="Crossbench Web Runner Logo" class="app-logo" />
+        <!-- public/logo.svg, inline so that it is part of the first paint. -->
+        <svg class="app-logo" role="img" aria-label="Crossbench Web Runner Logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+          <rect width="120" height="120" rx="26" fill="#0F172A" stroke="#38BDF8" stroke-width="3"/>
+          <path d="M26 78L48 44L66 64L94 34" stroke="#38BDF8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="48" cy="44" r="5" fill="#4ADE80"/>
+          <circle cx="66" cy="64" r="5" fill="#FACC15"/>
+          <circle cx="94" cy="34" r="6" fill="#4ADE80"/>
+          <rect x="24" y="88" width="72" height="8" rx="4" fill="#1E293B"/>
+          <rect x="24" y="88" width="52" height="8" rx="4" fill="#10B981"/>
+        </svg>
         <div class="app-title-wrap">
           <h1 class="app-title">Crossbench Web Runner</h1>
         </div>
-        <div id="ui-mode-switch" class="segmented compact" role="radiogroup" aria-label="Interface mode">
-          <button type="button" role="radio" aria-checked="true" data-ui-mode="basic" title="Only what is needed to run a benchmark">Basic</button>
+        <div id="ui-mode-switch" class="segmented compact pending" role="radiogroup" aria-label="Interface mode">
+          <button type="button" role="radio" aria-checked="false" data-ui-mode="basic" title="Only what is needed to run a benchmark">Basic</button>
           <button type="button" role="radio" aria-checked="false" data-ui-mode="advanced" title="Also choose stories, flags and recordings">Advanced<span id="advanced-override-count" class="mode-count" hidden></span></button>
         </div>
         <span id="engine-status-badge" class="status-badge warning" title="Warming up Pyodide WebAssembly…">Engine: Loading…</span>
       </header>
-
-      <p id="app-loading-note" class="muted-note">Loading…</p>
 
       <!-- The benchmark tabs head a panel whose contents all belong to the
            selected benchmark. -->

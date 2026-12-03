@@ -7,6 +7,9 @@
  * everything marked `advanced-only`, which leaves just what is needed to pick
  * a benchmark and run it. The choice is remembered between visits.
  *
+ * The page's markup hides the switch. It shows once the remembered choice is
+ * applied, so that it never shows one mode and then jumps to the other.
+ *
  * The mode changes only what is shown. Settings made in Advanced stay in
  * effect in Basic.
  */
@@ -21,6 +24,9 @@ export const UI_MODE_STORAGE_KEY = 'crossbench_web_runner_ui_mode_v1';
 
 /** On the app container once the mode has been switched by hand. */
 const ANIMATED_CLASS = 'ui-mode-animated';
+
+/** On the switch until the remembered mode has been applied. */
+const PENDING_CLASS = 'pending';
 
 function defaultStorage(): ModeStorage|null {
   try {
@@ -53,6 +59,7 @@ function saveUiMode(mode: UiMode, storage: ModeStorage|null): void {
 /** The elements of the switch and what it switches, resolved once. */
 interface ModeSwitchElements {
   appContainer: HTMLElement;
+  modeSwitch: HTMLElement;
   buttons: HTMLButtonElement[];
 }
 
@@ -60,6 +67,7 @@ function modeSwitchElements(root: ParentNode): ModeSwitchElements {
   const modeSwitch = requireChild(root, '#ui-mode-switch', HTMLElement);
   return {
     appContainer: requireChild(root, '#app-container', HTMLElement),
+    modeSwitch,
     buttons: Array.from(modeSwitch.querySelectorAll('button')),
   };
 }
@@ -78,6 +86,11 @@ export function bindUiModeSwitch(
     storage: ModeStorage|null = defaultStorage()): void {
   const elements = modeSwitchElements(root);
   applyUiMode(elements, loadUiMode(storage));
+  // Reading a layout property makes the browser take the mode in now, while
+  // the hidden switch does not animate. Otherwise the fade would start as the
+  // switch shows.
+  void elements.modeSwitch.offsetWidth;
+  elements.modeSwitch.classList.remove(PENDING_CLASS);
   for (const button of elements.buttons) {
     button.addEventListener('click', () => {
       const mode: UiMode =
