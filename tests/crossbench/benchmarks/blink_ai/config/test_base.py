@@ -24,6 +24,7 @@ from crossbench.benchmarks.blink_ai.config.registry import (
   BlinkAIApiRegistry,
   get_api_config,
 )
+from crossbench.benchmarks.blink_ai.config.summarizer import SUMMARIZER_API
 from tests import test_helper
 
 
@@ -117,10 +118,42 @@ class BlinkAIConfigTestCase(unittest.TestCase):
     )
     self.assertEqual(hjson_cfg, dict_cfg)
 
+    excluded_cfg = BlinkAISubstoryConfig.parse(
+      {
+        "name": "writer_teaser",
+        "excluded_models": ["speed"],
+      }
+    )
+    self.assertEqual(
+      excluded_cfg,
+      BlinkAISubstoryConfig(
+        name="writer_teaser",
+        excluded_models=("speed",),
+      ),
+    )
+    self.assertEqual(
+      BlinkAISubstoryConfig.parse(
+        "{name: 'writer_teaser', excluded_models: ['speed']}"
+      ),
+      excluded_cfg,
+    )
+
     with self.assertRaises(argparse.ArgumentTypeError):
       BlinkAISubstoryConfig.parse("")
     with self.assertRaises(argparse.ArgumentTypeError):
       BlinkAISubstoryConfig.parse({})
+    with self.assertRaises(ValueError):
+      BlinkAISubstoryConfig(
+        name="writer_long", model="v4", excluded_models=("speed",)
+      )
+    with self.assertRaises(argparse.ArgumentTypeError):
+      BlinkAISubstoryConfig.parse(
+        {
+          "name": "writer_long",
+          "model": "v4",
+          "excluded_models": ["speed"],
+        }
+      )
 
   def test_api_config_substory_duration(self) -> None:
     default_cfg = BlinkAIApiConfig.parse("writer:Writer")
@@ -271,6 +304,29 @@ class BlinkAIConfigTestCase(unittest.TestCase):
       BlinkAIApiConfig.create(
         name="writer",
         js_global="Writer",
+        default_model="v1",
+        models=(BlinkAIModelConfig("v1"),),
+        substories=(
+          BlinkAISubstoryConfig(
+            "writer_short", excluded_models=("unknown_model",)
+          ),
+        ),
+      )
+    with self.assertRaises(ValueError):
+      BlinkAIApiConfig.create(
+        name="writer",
+        js_global="Writer",
+        default_model="v1",
+        default_substories=("writer_short",),
+        models=(BlinkAIModelConfig("v1"),),
+        substories=(
+          BlinkAISubstoryConfig("writer_short", excluded_models=("v1",)),
+        ),
+      )
+    with self.assertRaises(ValueError):
+      BlinkAIApiConfig.create(
+        name="writer",
+        js_global="Writer",
         default_substories=("unknown_substory",),
         substories=(BlinkAISubstoryConfig("writer_short"),),
       )
@@ -410,6 +466,95 @@ class BlinkAIConfigTestCase(unittest.TestCase):
       ),
       immutabledict({"budget": "small"}),
     )
+
+  def test_summarizer_api_config_resolution(self) -> None:
+    self.assertIn("summarizer", API_CONFIGS)
+    self.assertEqual(get_api_config("summarizer"), SUMMARIZER_API)
+    self.assertEqual(SUMMARIZER_API.js_global, "Summarizer")
+    self.assertEqual(
+      SUMMARIZER_API.base_features,
+      LANGUAGE_MODEL_API.base_features + ("AISummarizationAPI",),
+    )
+    self.assertEqual(SUMMARIZER_API.default_model, "default")
+    self.assertEqual(
+      SUMMARIZER_API.default_substories,
+      (
+        "tldr_short",
+        "key_points_medium",
+        "headline_short",
+        "long_article_tldr",
+      ),
+    )
+    for opt_in in ("teaser_context", "mtp_tldr", "mtp_key_points"):
+      self.assertIn(opt_in, SUMMARIZER_API.all_substory_names)
+      self.assertNotIn(opt_in, SUMMARIZER_API.default_substories)
+
+    SUMMARIZER_API.validate_combined_substories(
+      SUMMARIZER_API.default_substories
+    )
+    SUMMARIZER_API.validate_combined_substories(("mtp_tldr", "mtp_key_points"))
+    with self.assertRaises(ValueError):
+      SUMMARIZER_API.validate_combined_substories(("tldr_short", "mtp_tldr"))
+
+    self.assertEqual(
+      SUMMARIZER_API.resolve_features(("tldr_short",)),
+      SUMMARIZER_API.base_features,
+    )
+    self.assertEqual(
+      SUMMARIZER_API.resolve_url_params(("tldr_short",)),
+      immutabledict(),
+    )
+    self.assertEqual(
+      SUMMARIZER_API.resolve_features(("tldr_short",), model="v4"),
+      SUMMARIZER_API.base_features
+      + (
+        "OnDeviceModelConversationBackend",
+        "OptimizationGuideManifestBroker",
+        "AIApiFoundationalModel:model_version/v4",
+      ),
+    )
+    self.assertEqual(
+      SUMMARIZER_API.resolve_url_params(("tldr_short",), model="v4"),
+      immutabledict(),
+    )
+    self.assertEqual(
+      SUMMARIZER_API.resolve_features(("tldr_short",), model="speed"),
+      SUMMARIZER_API.base_features
+      + (
+        "AISummarizationPerformancePreference",
+        "OptimizationGuideManifestBroker",
+      ),
+    )
+    self.assertEqual(
+      SUMMARIZER_API.resolve_url_params(("tldr_short",), model="speed"),
+      immutabledict({"preference": "speed"}),
+    )
+    mtp_features = SUMMARIZER_API.base_features + (
+      "OnDeviceModelSpeculativeDecoding",
+      "OnDeviceModelConversationBackend",
+      "OptimizationGuideManifestBroker",
+      "AIApiFoundationalModel:model_version/v4",
+    )
+    self.assertEqual(SUMMARIZER_API.resolve_model_name("mtp_tldr"), "v4")
+    self.assertEqual(SUMMARIZER_API.resolve_model_name("mtp_key_points"), "v4")
+    self.assertEqual(
+      SUMMARIZER_API.resolve_features(("mtp_tldr",)), mtp_features
+    )
+    self.assertEqual(
+      SUMMARIZER_API.resolve_features(("mtp_tldr",), model="v4"), mtp_features
+    )
+    with self.assertRaises(ValueError):
+      SUMMARIZER_API.resolve_model_name("teaser_context", model="speed")
+    self.assertEqual(
+      SUMMARIZER_API.resolve_model_name("teaser_context", model="v4"), "v4"
+    )
+    for mtp_story in ("mtp_tldr", "mtp_key_points"):
+      for incompatible_model in ("default", "speed"):
+        with self.assertRaises(ValueError):
+          SUMMARIZER_API.resolve_model_name(mtp_story, model=incompatible_model)
+      self.assertEqual(
+        SUMMARIZER_API.resolve_model_name(mtp_story, model="v4"), "v4"
+      )
 
 
 if __name__ == "__main__":

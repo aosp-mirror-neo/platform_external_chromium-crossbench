@@ -11,6 +11,7 @@ from crossbench.helper.collection_helper import close_matches_message
 from .decision_model import DECISION_MODEL_API
 from .language_model import LANGUAGE_MODEL_API
 from .language_model_quality import LANGUAGE_MODEL_QUALITY_API
+from .summarizer import SUMMARIZER_API
 
 if TYPE_CHECKING:
   from .base import BlinkAIApiConfig
@@ -20,6 +21,7 @@ API_CONFIGS: Final[immutabledict[str, BlinkAIApiConfig]] = immutabledict(
     LANGUAGE_MODEL_API.name: LANGUAGE_MODEL_API,
     LANGUAGE_MODEL_QUALITY_API.name: LANGUAGE_MODEL_QUALITY_API,
     DECISION_MODEL_API.name: DECISION_MODEL_API,
+    SUMMARIZER_API.name: SUMMARIZER_API,
   }
 )
 

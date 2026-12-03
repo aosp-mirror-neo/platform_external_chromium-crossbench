@@ -100,12 +100,14 @@ class BlinkAISubstoryConfig(ConfigObject):
   """Configuration for an individual substory within a Blink AI API.
 
   Specifies the substory name, optional per-substory Chromium feature flags,
-  and an optional default model selector override.
+  an optional default model selector override, and any incompatible model
+  selectors.
   """
 
   name: str
   features: tuple[str, ...] = ()
   model: str | None = None
+  excluded_models: tuple[str, ...] = ()
 
   @classmethod
   @override
@@ -131,6 +133,13 @@ class BlinkAISubstoryConfig(ConfigObject):
       default=None,
       help="Optional model selector override for this substory.",
     )
+    parser.add_argument(
+      "excluded_models",
+      type=ObjectParser.non_empty_str,
+      default=(),
+      is_list=True,
+      help="Model selector names incompatible with this substory.",
+    )
     return parser
 
   @classmethod
@@ -141,12 +150,18 @@ class BlinkAISubstoryConfig(ConfigObject):
 
   @override
   def validate(self) -> None:
-    """Validates that the substory name, feature flags, and model are valid."""
+    """Validates substory name, feature flags, and model constraints."""
     ObjectParser.non_empty_str(self.name, "name")
     for feature in self.features:
       ObjectParser.non_empty_str(feature, "features")
     if self.model is not None:
       ObjectParser.non_empty_str(self.model, "model")
+    for excluded_model in self.excluded_models:
+      ObjectParser.non_empty_str(excluded_model, "excluded_models")
+    if self.model is not None and self.excluded_models:
+      raise ValueError(
+        f"Substory {self.name!r} cannot set both 'model' and 'excluded_models'."
+      )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -333,11 +348,16 @@ class BlinkAIApiConfig(ConfigObject):
           f"Substory key {substory_name!r} does not match substory config "
           f"name {substory_cfg.name!r}."
         )
-      if self.models and substory_cfg.model is not None:
-        self.get_model_config(substory_cfg.model)
+      if self.models:
+        if substory_cfg.model is not None:
+          self.get_model_config(substory_cfg.model)
+        for excluded_model in substory_cfg.excluded_models:
+          self.get_model_config(excluded_model)
     if self.substories:
       for substory in self.default_substories:
         self.get_substory_config(substory)
+        if self.models:
+          self.resolve_model_name(substory)
     DurationParser.positive_duration(
       self.substory_duration, "substory_duration"
     )
@@ -385,6 +405,11 @@ class BlinkAIApiConfig(ConfigObject):
     else:
       resolved_model = self.default_model
     self.get_model_config(resolved_model)
+    if resolved_model in substory_cfg.excluded_models:
+      raise ValueError(
+        f"Substory {substory_name!r} is not supported with model "
+        f"{resolved_model!r}."
+      )
     return resolved_model
 
   def resolve_features(

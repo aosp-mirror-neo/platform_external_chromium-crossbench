@@ -29,6 +29,7 @@ from crossbench.benchmarks.blink_ai.config.language_model import (
   LANGUAGE_MODEL_API,
 )
 from crossbench.benchmarks.blink_ai.config.registry import API_CONFIGS
+from crossbench.benchmarks.blink_ai.config.summarizer import SUMMARIZER_API
 from crossbench.benchmarks.blink_ai.probe import (
   BYTES_PER_MB,
   MIN_VRAM_INTERVAL,
@@ -549,7 +550,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     self.assertIn("language_model", BlinkAIStoryFilter.api_configs_help())
     self.assertEqual(
       BlinkAIStoryFilter.model_choices(),
-      ("default", "v4", "embedding_gemma_v1", "gemma4_cpu"),
+      ("default", "v4", "embedding_gemma_v1", "gemma4_cpu", "speed"),
     )
     self.assertTrue(self.benchmark_cls.cli_description())
     with self.assertRaises(ValueError):
@@ -654,6 +655,168 @@ class BlinkAITestCase(helper.SubStoryTestCase):
       self.benchmark_cls.from_cli_args(
         self.parse_args("--api=decision_model", "--model=v4")
       )
+
+  def test_summarizer_default_stories(self) -> None:
+    stories = self.story_cls.default(api_name="summarizer")
+    self.assertEqual(len(stories), 1)
+    story = stories[0]
+    self.assertTrue(story.has_default_substories)
+    self.assertEqual(story.name, "summarizer")
+    self.assertEqual(
+      story.substories,
+      (
+        "tldr_short",
+        "key_points_medium",
+        "headline_short",
+        "long_article_tldr",
+      ),
+    )
+    self.assertEqual(story.required_features, SUMMARIZER_API.base_features)
+    self.assertDictEqual(
+      story.url_params,
+      {
+        "api": "summarizer",
+        "stories": (
+          "tldr_short,key_points_medium,headline_short,long_article_tldr"
+        ),
+      },
+    )
+
+    mock_actions = mock.MagicMock()
+    mock_actions.__enter__.return_value = mock_actions
+    mock_run = mock.Mock()
+    mock_run.actions = mock.MagicMock(return_value=mock_actions)
+    story.setup(mock_run)
+    mock_actions.wait_js_condition.assert_called_once_with(
+      "return !!window.Summarizer && window.testStatus === 'waiting'",
+      0.5,
+      timeout=dt.timedelta(seconds=45),
+    )
+
+  def test_summarizer_cli_models(self) -> None:
+    speed_args = self.parse_args("--api=summarizer", "--model=speed")
+    speed_benchmark = self.benchmark_cls.from_cli_args(speed_args)
+    self.assertEqual(len(speed_benchmark.stories), 1)
+    speed_story = speed_benchmark.stories[0]
+    assert isinstance(speed_story, BlinkAIStory)
+    self.assertEqual(speed_story.model, "speed")
+    self.assertEqual(speed_story.url_params["preference"], "speed")
+    self.assertTrue(speed_story.test_url.endswith("&preference=speed"))
+    speed_flags = self.benchmark_cls.extra_flags(
+      self.browsers[0].attributes(), speed_story
+    )
+    self.assertIn("AISummarizationAPI", str(speed_flags))
+    self.assertIn("AISummarizationPerformancePreference", str(speed_flags))
+    self.assertIn("OptimizationGuideManifestBroker", str(speed_flags))
+
+    v4_args = self.parse_args("--api=summarizer", "--model=v4")
+    v4_benchmark = self.benchmark_cls.from_cli_args(v4_args)
+    self.assertEqual(len(v4_benchmark.stories), 1)
+    v4_story = v4_benchmark.stories[0]
+    assert isinstance(v4_story, BlinkAIStory)
+    self.assertNotIn("preference", v4_story.url_params)
+    v4_flags = self.benchmark_cls.extra_flags(
+      self.browsers[0].attributes(), v4_story
+    )
+    self.assertIn("OnDeviceModelConversationBackend", str(v4_flags))
+    self.assertIn("OptimizationGuideManifestBroker", str(v4_flags))
+    self.assertIn("AIApiFoundationalModel:model_version/v4", str(v4_flags))
+
+    with self.assertRaises(ValueError):
+      self.benchmark_cls.from_cli_args(
+        self.parse_args("--api=language_model", "--model=speed")
+      )
+
+  def test_summarizer_mtp_and_opt_in_stories(self) -> None:
+    teaser_args = self.parse_args(
+      "--api=summarizer", "--stories=teaser_context"
+    )
+    teaser_bm = self.benchmark_cls.from_cli_args(teaser_args)
+    self.assertEqual(len(teaser_bm.stories), 1)
+    teaser_story = teaser_bm.stories[0]
+    assert isinstance(teaser_story, BlinkAIStory)
+    self.assertEqual(teaser_story.name, "summarizer_teaser_context")
+    self.assertEqual(
+      teaser_story.required_features, SUMMARIZER_API.base_features
+    )
+
+    mtp_args = self.parse_args(
+      "--api=summarizer", "--stories=mtp_tldr,mtp_key_points"
+    )
+    mtp_bm = self.benchmark_cls.from_cli_args(mtp_args)
+    self.assertEqual(len(mtp_bm.stories), 1)
+    mtp_story = mtp_bm.stories[0]
+    assert isinstance(mtp_story, BlinkAIStory)
+    mtp_flags = self.benchmark_cls.extra_flags(
+      self.browsers[0].attributes(), mtp_story
+    )
+    self.assertIn("OnDeviceModelSpeculativeDecoding", str(mtp_flags))
+    self.assertIn("OnDeviceModelConversationBackend", str(mtp_flags))
+    self.assertIn("OptimizationGuideManifestBroker", str(mtp_flags))
+    self.assertIn("AIApiFoundationalModel:model_version/v4", str(mtp_flags))
+
+    mtp_v4_args = self.parse_args(
+      "--api=summarizer",
+      "--stories=mtp_tldr,mtp_key_points",
+      "--model=v4",
+    )
+    mtp_v4_bm = self.benchmark_cls.from_cli_args(mtp_v4_args)
+    self.assertEqual(len(mtp_v4_bm.stories), 1)
+    mtp_v4_story = mtp_v4_bm.stories[0]
+    assert isinstance(mtp_v4_story, BlinkAIStory)
+    self.assertEqual(mtp_v4_story.model, "v4")
+    self.assertEqual(
+      mtp_v4_story.required_features, mtp_story.required_features
+    )
+
+    with self.assertRaises(ValueError):
+      self.benchmark_cls.from_cli_args(
+        self.parse_args(
+          "--api=summarizer", "--stories=tldr_short,mtp_tldr", "--combined"
+        )
+      )
+
+    sep_args = self.parse_args(
+      "--api=summarizer", "--stories=tldr_short,mtp_tldr", "--separate"
+    )
+    sep_bm = self.benchmark_cls.from_cli_args(sep_args)
+    self.assertEqual(len(sep_bm.stories), 2)
+
+    with self.assertRaises(ValueError):
+      self.benchmark_cls.from_cli_args(
+        self.parse_args(
+          "--api=summarizer",
+          "--stories=teaser_context",
+          "--model=speed",
+        )
+      )
+    for mtp_name in ("mtp_tldr", "mtp_key_points"):
+      for incompatible_model in ("default", "speed"):
+        with self.assertRaises(ValueError):
+          self.benchmark_cls.from_cli_args(
+            self.parse_args(
+              "--api=summarizer",
+              f"--stories={mtp_name}",
+              f"--model={incompatible_model}",
+            )
+          )
+    with self.assertRaises(ValueError):
+      self.benchmark_cls.from_cli_args(
+        self.parse_args(
+          "--api=summarizer",
+          "--stories=all",
+          "--separate",
+          "--model=speed",
+        )
+      )
+    v4_teaser_bm = self.benchmark_cls.from_cli_args(
+      self.parse_args(
+        "--api=summarizer",
+        "--stories=teaser_context",
+        "--model=v4",
+      )
+    )
+    self.assertEqual(len(v4_teaser_bm.stories), 1)
 
   def test_custom_api_config_and_setup_js_global(self) -> None:
     writer_api = BlinkAIApiConfig.create(
