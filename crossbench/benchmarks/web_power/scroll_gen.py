@@ -4,35 +4,52 @@
 
 import dataclasses
 import datetime as dt
+import enum
 import math
 from typing import TYPE_CHECKING, ClassVar, Final
 
 if TYPE_CHECKING:
   from crossbench.plt.display_info import DisplayResolution
 
-__all__ = ["GeneratorConfig", "generate_scroll_commands"]
+__all__ = ["GeneratorConfig", "ScrollSequence"]
+
+
+# TODO: Extend with additional easing curves (e.g. inertial fling).
+class Easing(enum.StrEnum):
+  SINE_IN_OUT = "sine_in_out"
+
+  def apply(self, progress: float) -> float:
+    # Sine ease-in-out: starts slow, peaks in middle, ends slow.
+    return (1.0 - math.cos(math.pi * progress)) / 2.0
 
 
 @dataclasses.dataclass(frozen=True)
 class GeneratorConfig:
-  """Configuration for physical touch scroll generation.
+  """Configuration for a single physical touch scroll pass.
 
-  The session performs `scroll_count` iterations of scrolling down then up.
+  A pass performs `scroll_count` iterations of scrolling down then up.
   Each iteration consists of `swipes_per_direction` swipes down, followed
   by the inverse swipes back up.
   """
 
-  input_rate: int = 240
-  scroll_count: int = 5
+  input_rate: int
+  scroll_count: int
   swipes_per_direction: int = 5
   swipe_duration: dt.timedelta = dt.timedelta(milliseconds=750)
   settle_duration: dt.timedelta = dt.timedelta(milliseconds=150)
   lift_duration: dt.timedelta = dt.timedelta(milliseconds=100)
+  swipe_span: float = 0.6
+  easing: Easing = Easing.SINE_IN_OUT
 
   def __post_init__(self) -> None:
     assert self.input_rate > 0
     assert self.scroll_count > 0
     assert self.swipes_per_direction > 0
+    assert 0.0 < self.swipe_span < 1.0
+
+  def y_bounds(self, height: int) -> tuple[int, int]:
+    margin = (1.0 - self.swipe_span) / 2.0
+    return round(margin * height), round((1.0 - margin) * height)
 
   @property
   def single_cycle(self) -> dt.timedelta:
@@ -173,11 +190,10 @@ def generate_swipes(
     generate_event(time, fixed_x, start_y, finger_down=True, out=out)
     time += period
 
-    # 2. Move (sinusoidal y-axis, no x-axis) (input_frames - 1)
+    # 2. Move along y-axis according to config.easing (input_frames - 1)
     for i in range(1, input_frames):
       progress = i / input_frames
-      # Sine easing: starts slow, peaks in middle, ends slow.
-      multiplier = (1 - math.cos(math.pi * progress)) / 2
+      multiplier = config.easing.apply(progress)
       current_y_pos = start_y + (end_y - start_y) * multiplier
       generate_event(
         time, fixed_x, round(current_y_pos), finger_down=True, out=out
@@ -185,7 +201,7 @@ def generate_swipes(
       time += period
 
     # Frames generated: 1 Touch Down Frame + (input_frames - 1) = input_frames
-    # 3. Settle Time (Idle with finger on screen to prevent fling effect)
+    # 3. Settle Time (Idle with finger on screen when settle_frames > 0)
     for _ in range(settle_frames):
       generate_event(time, fixed_x, end_y, finger_down=True, out=out)
       time += period
@@ -200,25 +216,44 @@ def generate_swipes(
   return time
 
 
-def generate_scroll_commands(
-  config: GeneratorConfig, display_resolution: DisplayResolution
-) -> str:
-  max_x = display_resolution.width
-  max_y = display_resolution.height
-  assert max_x > 0
-  assert max_y > 0
+@dataclasses.dataclass(frozen=True)
+class ScrollSequence:
+  """Container resolving gesture configs for a full scroll session."""
 
-  fixed_x = int(0.5 * max_x)
-  y_top = int(0.2 * max_y)
-  y_bottom = int(0.8 * max_y)
+  input_rate: int
+  scroll_count: int
 
-  out: list[str] = []
-  emit_header(max_x, max_y, out)
-  time = 0.0
-  for _ in range(config.scroll_count):
-    # Scroll Down (swipe starts at y_bottom and moves to y_top)
-    time = generate_swipes(time, y_bottom, y_top, fixed_x, config, out)
-    # Scroll Up (swipe starts at y_top and moves to y_bottom)
-    time = generate_swipes(time, y_top, y_bottom, fixed_x, config, out)
+  def __post_init__(self) -> None:
+    assert self.input_rate > 0
+    assert self.scroll_count > 0
 
-  return "\n".join(out) + "\n"
+  @property
+  def configs(self) -> tuple[GeneratorConfig, ...]:
+    return (GeneratorConfig(self.input_rate, self.scroll_count),)
+
+  def sequence_duration(self) -> dt.timedelta:
+    return sum(
+      (cfg.sequence_duration() for cfg in self.configs),
+      start=dt.timedelta(),
+    )
+
+  def generate_commands(self, display_resolution: DisplayResolution) -> str:
+    max_x = display_resolution.width
+    max_y = display_resolution.height
+    assert max_x > 0
+    assert max_y > 0
+
+    fixed_x = round(0.5 * max_x)
+
+    out: list[str] = []
+    emit_header(max_x, max_y, out)
+    time = 0.0
+    for config in self.configs:
+      y_top, y_bottom = config.y_bounds(max_y)
+      for _ in range(config.scroll_count):
+        # Scroll Down (swipe starts at y_bottom and moves to y_top)
+        time = generate_swipes(time, y_bottom, y_top, fixed_x, config, out)
+        # Scroll Up (swipe starts at y_top and moves to y_bottom)
+        time = generate_swipes(time, y_top, y_bottom, fixed_x, config, out)
+
+    return "\n".join(out) + "\n"

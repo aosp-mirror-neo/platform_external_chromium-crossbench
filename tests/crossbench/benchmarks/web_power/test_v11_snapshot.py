@@ -284,7 +284,7 @@ def _scroll(
     site,
     _seconds(total),
     _seconds(stabilization),
-    {"generator_config": config, "requires_ios_wda": True},
+    {"generator_configs": (config,), "requires_ios_wda": True},
   )
 
 
@@ -340,7 +340,7 @@ def _story_params(story: WebPowerStory) -> dict[str, object]:
     }
   if isinstance(story, WebPowerScrollStory):
     return {
-      "generator_config": story.config,
+      "generator_configs": story.sequence.configs,
       "requires_ios_wda": story.REQUIRES_IOS_WDA,
     }
   raise AssertionError(f"Unexpected story class: {type(story)}")

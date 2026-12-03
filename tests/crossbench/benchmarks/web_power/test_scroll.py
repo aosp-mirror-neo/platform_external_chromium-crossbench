@@ -12,6 +12,7 @@ from crossbench.benchmarks.web_power.scroll import (
   WebPowerScrollBenchmark,
   WebPowerScrollStory,
 )
+from crossbench.benchmarks.web_power.scroll_gen import GeneratorConfig
 from crossbench.cli.config.browser import BrowserConfig
 from crossbench.cli.config.driver import DriverConfig
 from crossbench.cli.config.driver_type import BrowserDriverType
@@ -33,6 +34,10 @@ class WebPowerScrollStoryTestCase(BaseCrossbenchTestCase):
     )
     self.assertEqual(story.url, "https://www.cnn.com")
     self.assertEqual(story.scroll_count, story.DEFAULT_SCROLL_COUNT)
+    self.assertEqual(
+      story.sequence.configs,
+      (GeneratorConfig(story.DEFAULT_INPUT_RATE, story.DEFAULT_SCROLL_COUNT),),
+    )
     self.assertEqual(story.input_rate, story.DEFAULT_INPUT_RATE)
 
   def test_instantiate_custom(self) -> None:
@@ -44,6 +49,7 @@ class WebPowerScrollStoryTestCase(BaseCrossbenchTestCase):
     )
     self.assertEqual(story.url, "https://www.cnn.com")
     self.assertEqual(story.scroll_count, 10)
+    self.assertEqual(story.sequence.configs, (GeneratorConfig(120, 10),))
     self.assertEqual(story.input_rate, 120)
 
   def test_setup_unsupported_platform(self) -> None:
@@ -87,6 +93,29 @@ class WebPowerScrollStoryTestCase(BaseCrossbenchTestCase):
       lift_duration=dt.timedelta(milliseconds=100),
     )
 
+  def test_setup_and_run_android(self) -> None:
+    story = WebPowerScrollStory(
+      name_suffix="test",
+      site_config=WebPowerSiteConfig(url="https://www.cnn.com"),
+    )
+    mock_run = mock.MagicMock()
+    mock_run.browser_platform.is_android = True
+    mock_run.browser_platform.is_ios = False
+    mock_run.browser_platform.display_resolution.return_value = (
+      DisplayResolution(1000, 2000)
+    )
+
+    story.setup(mock_run)
+    remote_file = story.remote_file
+    self.assertIsNotNone(story.local_file)
+    self.assertIsNotNone(remote_file)
+    mock_run.browser_platform.push.assert_called_once()
+
+    story.run(mock_run)
+    mock_run.browser_platform.sh.assert_called_once_with("uinput", remote_file)
+    self.assertIsNone(story.local_file)
+    self.assertIsNone(story.remote_file)
+
   def test_setup_ios_warns_on_custom_input_rate(self) -> None:
     story = WebPowerScrollStory(
       name_suffix="test",
@@ -113,6 +142,15 @@ class WebPowerScrollBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
     self.assertEqual(story.url, "https://www.cnn.com")
     self.assertEqual(
       story.scroll_count, WebPowerScrollStory.DEFAULT_SCROLL_COUNT
+    )
+    self.assertEqual(
+      story.sequence.configs,
+      (
+        GeneratorConfig(
+          WebPowerScrollStory.DEFAULT_INPUT_RATE,
+          WebPowerScrollStory.DEFAULT_SCROLL_COUNT,
+        ),
+      ),
     )
     self.assertEqual(story.input_rate, WebPowerScrollStory.DEFAULT_INPUT_RATE)
     self.assertEqual(
