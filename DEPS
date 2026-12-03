@@ -60,7 +60,7 @@ vars = {
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling crossbench-internal
   # and whatever else without interference from each other.
-  'crossbench_internal_revision': '2d67edcde5e1df7cf8cb49e26c8a432ee9f0d3ee',
+  'crossbench_internal_revision': 'b44e3b3e2d22654b33ee348b0c645cb6cbb9f187',
 
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling tsproxy
