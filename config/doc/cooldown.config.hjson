@@ -14,6 +14,13 @@
       //   "type": "thermal_status"
       //   "threshold": "moderate"
       // }
+      // Linux/ChromeOS/Android steady-state gate examples:
+      // {
+      //   "type": "thermal_steady"
+      //   "max_stddev_c": 3.0
+      //   "max_timeout_temp_c": 37.5
+      //   "window_size": 60
+      // }
     ]
   }
 }

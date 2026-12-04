@@ -72,6 +72,7 @@ from crossbench.plt.evemu_platform_mixin import (
   EvemuPlatformMixin,
   VirtualDeviceState,
 )
+from crossbench.plt.linux_kernel_platform_mixin import LinuxKernelPlatformMixin
 from crossbench.plt.port_manager import PortManager
 from crossbench.plt.posix import PosixVersion, RemotePosixPlatform
 from crossbench.plt.process_meminfo import ProcessMeminfo
@@ -1152,7 +1153,9 @@ class _AndroidDeviceConfigReader:
     return result
 
 
-class AndroidAdbPlatform(EvemuPlatformMixin, RemotePosixPlatform):
+class AndroidAdbPlatform(
+  EvemuPlatformMixin, LinuxKernelPlatformMixin, RemotePosixPlatform
+):
   def __init__(
     self,
     host_platform: Platform,
@@ -1408,6 +1411,16 @@ class AndroidAdbPlatform(EvemuPlatformMixin, RemotePosixPlatform):
   @override
   def is_android(self) -> bool:
     return True
+
+  @functools.cached_property
+  @override
+  def _root_cmd_prefix(self) -> tuple[str, ...]:
+    if self.adb.has_root():
+      return ()
+    su_id = self.adb.shell_stdout("su", "0", "id", check=False)
+    if su_id.startswith("uid=0(root)"):
+      return ("su", "0")
+    return ()
 
   @functools.cached_property
   @override

@@ -23,6 +23,7 @@ from crossbench.plt.evemu_platform_mixin import (
   EvemuPlatformMixin,
   VirtualDeviceState,
 )
+from crossbench.plt.linux_kernel_platform_mixin import LinuxKernelPlatformMixin
 from crossbench.plt.posix import PosixPlatform, RemotePosixPlatform
 from crossbench.plt.process_meminfo import ProcessMeminfo
 from crossbench.plt.signals import LinuxSignals
@@ -106,7 +107,9 @@ def parse_display_xrandr(xrandr_str: str) -> Iterator[DisplayInfo]:
       }
 
 
-class LinuxPlatform(EvemuPlatformMixin, PosixPlatform):
+class LinuxPlatform(
+  EvemuPlatformMixin, LinuxKernelPlatformMixin, PosixPlatform
+):
   SEARCH_PATHS: tuple[pth.AnyPath, ...] = (
     pth.AnyPosixPath("."),
     pth.AnyPosixPath("/usr/local/sbin"),

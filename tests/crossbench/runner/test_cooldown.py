@@ -17,6 +17,7 @@ from crossbench.runner.cooldown import (
   CooldownTiming,
   OsThrottledGate,
   ThermalStatusGate,
+  ThermalSteadyGate,
 )
 from crossbench.runner.run import Run
 from crossbench.runner.runner import Runner
@@ -27,6 +28,8 @@ from tests.crossbench.mock_browser import (
 )
 from tests.crossbench.mock_helper import (
   AndroidAdbMockPlatform,
+  LinuxMockPlatform,
+  MacOsMockPlatform,
   MockAdb,
   MockBenchmark,
 )
@@ -74,6 +77,7 @@ class CooldownConfigTestCase(unittest.TestCase):
 
   def test_parse_gates_polymorphic(self) -> None:
     self.assertEqual(CooldownGate.parse("os_throttled"), OsThrottledGate())
+    self.assertEqual(CooldownGate.parse("thermal_steady"), ThermalSteadyGate())
     self.assertEqual(
       CooldownGate.parse({"type": "os_throttled"}), OsThrottledGate()
     )
@@ -88,6 +92,10 @@ class CooldownConfigTestCase(unittest.TestCase):
     self.assertEqual(
       ThermalStatusGate.parse({"threshold": "severe"}),
       ThermalStatusGate(threshold=ThermalStatus.SEVERE),
+    )
+    self.assertEqual(
+      ThermalSteadyGate.parse("2.5"),
+      ThermalSteadyGate(max_stddev_c=2.5),
     )
 
   def test_parse_dict_and_wrapper(self) -> None:
@@ -120,6 +128,76 @@ class CooldownConfigTestCase(unittest.TestCase):
     config = CooldownConfig.parse(doc_path)
     self.assertEqual(config, CooldownConfig.default())
 
+  def test_parse_steady_state_doc_config(self) -> None:
+    doc_path = pth.ROOT_DIR / "config/doc/cooldown_steady_state.config.hjson"
+    config = CooldownConfig.parse(doc_path)
+    self.assertEqual(
+      config,
+      CooldownConfig(
+        gates=(
+          ThermalSteadyGate(
+            max_stddev_c=3.0,
+            max_timeout_temp_c=37.5,
+            window_size=60,
+          ),
+        ),
+      ),
+    )
+
+  def test_parse_thermal_steady_gate(self) -> None:
+    self.assertEqual(
+      ThermalSteadyGate.parse("2.5"),
+      ThermalSteadyGate(max_stddev_c=2.5),
+    )
+    self.assertEqual(
+      ThermalSteadyGate.parse(
+        {
+          "max_stddev_c": 1.5,
+          "max_timeout_temp_c": 40.0,
+          "window_size": 30,
+        }
+      ),
+      ThermalSteadyGate(
+        max_stddev_c=1.5,
+        max_timeout_temp_c=40.0,
+        window_size=30,
+      ),
+    )
+    self.assertEqual(
+      CooldownGate.parse(
+        {
+          "type": "thermal_steady",
+          "max_stddev_c": 2.0,
+          "max_timeout_temp_c": 38.0,
+          "window_size": 45,
+        }
+      ),
+      ThermalSteadyGate(
+        max_stddev_c=2.0,
+        max_timeout_temp_c=38.0,
+        window_size=45,
+      ),
+    )
+    self.assertEqual(
+      ThermalSteadyGate.parse(
+        "{max_stddev_c: 1.5, max_timeout_temp_c: 40.0, window_size: 30}"
+      ),
+      ThermalSteadyGate(
+        max_stddev_c=1.5,
+        max_timeout_temp_c=40.0,
+        window_size=30,
+      ),
+    )
+    for invalid in (
+      {"max_stddev_c": 0},
+      {"max_timeout_temp_c": -1.0},
+      {"window_size": 0},
+      {"type": "os_throttled"},
+    ):
+      with self.subTest(invalid=invalid):
+        with self.assertRaises(argparse.ArgumentTypeError):
+          ThermalSteadyGate.parse(invalid)
+
   def test_invalid_configs(self) -> None:
     with self.assertRaises(argparse.ArgumentTypeError):
       CooldownConfig.parse("")
@@ -139,6 +217,73 @@ class CooldownConfigTestCase(unittest.TestCase):
       ThermalStatusGate.parse({"type": "os_throttled", "threshold": "light"})
     with self.assertRaises(argparse.ArgumentTypeError):
       OsThrottledGate.parse("os_throttled")
+    with self.assertRaisesRegex(argparse.ArgumentTypeError, "window duration"):
+      CooldownConfig.parse(
+        {
+          "timeout": "30s",
+          "poll_interval": "1s",
+          "gates": [{"type": "thermal_steady", "window_size": 60}],
+        }
+      )
+
+
+class CooldownChecksTestCase(unittest.TestCase):
+  def test_platform_validation_rejects_non_linux_android(self) -> None:
+    macos = MacOsMockPlatform()
+    config = CooldownConfig(gates=(ThermalSteadyGate(max_stddev_c=3.0),))
+    with self.assertRaises(ValueError):
+      CooldownRunner(config).validate_platform(macos)
+
+  def test_thermal_steady_check_window_and_timeout_fallback(self) -> None:
+    platform = LinuxMockPlatform()
+    gate = ThermalSteadyGate(
+      max_stddev_c=1.0,
+      max_timeout_temp_c=37.5,
+      window_size=3,
+    )
+    check = gate.create_check()
+    with mock.patch.object(
+      platform,
+      "cpu_temperature",
+      side_effect=[50.0, 42.0, 35.0, 35.4, 35.2],
+    ):
+      for step in range(4):
+        check.evaluate(dt.timedelta(seconds=step), platform)
+        self.assertFalse(check.is_done)
+      # Window is now [42.0, 35.0, 35.4] -> mean ~ 37.47 <= 37.5, so timeout
+      # fallback would accept even before stdev settles:
+      self.assertTrue(check.on_timeout())
+      # Next sample shifts window to [35.0, 35.4, 35.2] -> stdev = 0.2 <= 1.0:
+      check.evaluate(dt.timedelta(seconds=4), platform)
+      self.assertTrue(check.is_done)
+
+  def test_thermal_steady_check_hot_timeout_fails(self) -> None:
+    platform = LinuxMockPlatform()
+    gate = ThermalSteadyGate(
+      max_stddev_c=0.5,
+      max_timeout_temp_c=37.5,
+      window_size=2,
+    )
+    check = gate.create_check()
+    with mock.patch.object(
+      platform, "cpu_temperature", side_effect=[60.0, 55.0]
+    ):
+      check.evaluate(dt.timedelta(seconds=0), platform)
+      check.evaluate(dt.timedelta(seconds=1), platform)
+    self.assertFalse(check.is_done)
+    self.assertFalse(check.on_timeout())
+
+  def test_thermal_steady_skips_when_zone_missing(self) -> None:
+    platform = LinuxMockPlatform()
+    gate = ThermalSteadyGate(max_stddev_c=1.0, window_size=3)
+    check = gate.create_check()
+    with (
+      mock.patch.object(platform, "cpu_temperature", return_value=None),
+      self.assertLogs(level="WARNING") as logs,
+    ):
+      check.evaluate(dt.timedelta(seconds=0), platform)
+    self.assertTrue(check.is_done)
+    self.assertTrue(any("no CPU thermal zone" in msg for msg in logs.output))
 
 
 class CooldownRunnerTestCase(BaseRunnerTestCase):

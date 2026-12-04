@@ -1,0 +1,18 @@
+{
+  // Example steady-state cooldown config for Linux/ChromeOS/Android devices.
+  // See crossbench/runner/cooldown/config.py for all options.
+  "cooldown": {
+    "when": "before_browser"
+    "min_delay": "0s"
+    "timeout": "5m"
+    "poll_interval": "1s"
+    "gates": [
+      {
+        "type": "thermal_steady"
+        "max_stddev_c": 3
+        "max_timeout_temp_c": 37.5
+        "window_size": 60
+      }
+    ]
+  }
+}

@@ -90,6 +90,55 @@ class _LinuxMockPlatformTestCase(BasePosixMockPlatformTestCase):
         proc_uptime.set_contents(contents)
         self.assertEqual(self.platform.clock_boottime_ns(), expected_ns)
 
+  def test_cpu_temperature_missing(self) -> None:
+    self.assertIsNone(self.platform.cpu_temperature())
+
+  def test_cpu_temperature_zone_discovery_and_caching(self) -> None:
+    self.fs.create_file(
+      "/sys/class/thermal/thermal_zone0/mode", contents="disabled\n"
+    )
+    self.fs.create_file(
+      "/sys/class/thermal/thermal_zone0/type", contents="x86_pkg_temp\n"
+    )
+    self.fs.create_file(
+      "/sys/class/thermal/thermal_zone0/temp", contents="99000\n"
+    )
+    self.fs.create_file(
+      "/sys/class/thermal/thermal_zone1/mode", contents="enabled\n"
+    )
+    self.fs.create_file(
+      "/sys/class/thermal/thermal_zone1/type", contents="iwlwifi_1\n"
+    )
+    self.fs.create_file(
+      "/sys/class/thermal/thermal_zone1/temp", contents="50000\n"
+    )
+    temp_file = self.fs.create_file(
+      "/sys/class/thermal/thermal_zone2/temp", contents="43250\n"
+    )
+    self.fs.create_file(
+      "/sys/class/thermal/thermal_zone2/type", contents="soc-thermal\n"
+    )
+    self.fs.create_file(
+      "/sys/class/thermal/thermal_zone10/type", contents="x86_pkg_temp\n"
+    )
+    self.fs.create_file(
+      "/sys/class/thermal/thermal_zone10/temp", contents="60000\n"
+    )
+    if not self.platform.is_local:
+      self.expect_sh(
+        "ls",
+        "-1",
+        "/sys/class/thermal",
+        result="thermal_zone10\nthermal_zone0\nthermal_zone1\nthermal_zone2\n",
+      )
+    temp_c = self.platform.cpu_temperature()
+    assert temp_c is not None
+    self.assertAlmostEqual(temp_c, 43.25)
+    temp_file.set_contents("38500\n")
+    temp_c = self.platform.cpu_temperature()
+    assert temp_c is not None
+    self.assertAlmostEqual(temp_c, 38.5)
+
   def test_clock_boottime_ns_invalid(self) -> None:
     proc_uptime = self.fs.create_file("/proc/uptime")
     for invalid in ("", "\n", "abc 1.0"):

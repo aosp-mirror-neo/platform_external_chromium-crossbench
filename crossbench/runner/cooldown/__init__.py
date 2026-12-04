@@ -16,8 +16,11 @@ from crossbench.runner.cooldown.gates import (
   CooldownGateType,
   OsThrottledCheck,
   OsThrottledGate,
+  PosixCooldownGate,
   ThermalStatusCheck,
   ThermalStatusGate,
+  ThermalSteadyCheck,
+  ThermalSteadyGate,
 )
 
 __all__ = [
@@ -32,6 +35,9 @@ __all__ = [
   "CooldownTiming",
   "OsThrottledCheck",
   "OsThrottledGate",
+  "PosixCooldownGate",
   "ThermalStatusCheck",
   "ThermalStatusGate",
+  "ThermalSteadyCheck",
+  "ThermalSteadyGate",
 ]

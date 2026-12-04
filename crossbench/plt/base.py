@@ -523,6 +523,17 @@ class Platform(abc.ABC):
       f"'thermal_status' is only available on Android, not {self.name}"
     )
 
+  @property
+  def _root_cmd_prefix(self) -> tuple[str, ...]:
+    """Optional command prefix (e.g. ('su', '0')) for privileged queries."""
+    return ()
+
+  def cpu_temperature(self) -> float | None:
+    """Returns primary CPU temperature in Celsius, or None if unavailable."""
+    raise NotImplementedError(
+      f"'cpu_temperature' is not supported on {self.name}"
+    )
+
   @abc.abstractmethod
   def uptime(self) -> dt.timedelta:
     pass

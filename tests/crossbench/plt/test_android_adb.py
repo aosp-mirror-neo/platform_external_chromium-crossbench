@@ -2485,6 +2485,38 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     with mock.patch.object(self.platform, "sleep"):
       self.platform.setup()
 
+  def test_cpu_temperature_with_su(self) -> None:
+    self.expect_sh("id", result="uid=2000(shell) gid=2000(shell)")
+    self.expect_sh("su 0 id", result="uid=0(root) gid=0(root)")
+    self.expect_sh("su 0 ls -1 /sys/class/thermal", result="thermal_zone0\n")
+    self.expect_sh(
+      "su 0 cat /sys/class/thermal/thermal_zone0/mode", result="enabled\n"
+    )
+    self.expect_sh(
+      "su 0 cat /sys/class/thermal/thermal_zone0/type",
+      result="x86_pkg_temp\n",
+    )
+    self.expect_sh(
+      "su 0 cat /sys/class/thermal/thermal_zone0/temp", result="39000\n"
+    )
+    self.expect_sh(
+      "su 0 cat /sys/class/thermal/thermal_zone0/temp", result="39500\n"
+    )
+    temp_c = self.platform.cpu_temperature()
+    assert temp_c is not None
+    self.assertAlmostEqual(temp_c, 39.5)
+
+  def test_cpu_temperature_unreadable_thermal_dir_returns_none(self) -> None:
+    self.expect_sh("id", result="uid=2000(shell) gid=2000(shell)")
+    self.expect_sh("su 0 id", result="")
+    self.expect_path_check("-d", "/sys/class/thermal", exists=True)
+    with mock.patch.object(
+      self.platform,
+      "iterdir",
+      side_effect=OSError("Permission denied"),
+    ):
+      self.assertIsNone(self.platform.cpu_temperature())
+
   def test_setup_unprovisioned_dismisses_oobe_timeout(self) -> None:
     self.expect_sh("am get-current-user", result="10\n")
     self.expect_sh("settings get global device_provisioned", result="0\n")

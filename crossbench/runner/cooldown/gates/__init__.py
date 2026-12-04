@@ -14,9 +14,14 @@ from crossbench.runner.cooldown.gates.os_throttled import (
   OsThrottledCheck,
   OsThrottledGate,
 )
+from crossbench.runner.cooldown.gates.posix import PosixCooldownGate
 from crossbench.runner.cooldown.gates.thermal_status import (
   ThermalStatusCheck,
   ThermalStatusGate,
+)
+from crossbench.runner.cooldown.gates.thermal_steady import (
+  ThermalSteadyCheck,
+  ThermalSteadyGate,
 )
 
 __all__ = [
@@ -28,6 +33,9 @@ __all__ = [
   "CooldownGateTypeConfigParser",
   "OsThrottledCheck",
   "OsThrottledGate",
+  "PosixCooldownGate",
   "ThermalStatusCheck",
   "ThermalStatusGate",
+  "ThermalSteadyCheck",
+  "ThermalSteadyGate",
 ]

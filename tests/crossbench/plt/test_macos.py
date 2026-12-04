@@ -77,6 +77,10 @@ class MacOsMockPlatformTestCase(
   def test_is_apple(self):
     self.assertTrue(self.platform.is_apple)
 
+  def test_unsupported_cooldown_primitives(self) -> None:
+    with self.assertRaises(NotImplementedError):
+      self.platform.cpu_temperature()
+
   def test_app_version_non_existing(self):
     app_path = pth.AnyPosixPath("/Applications/Google Chrome.app")
     self.assertFalse(self.platform.exists(app_path))

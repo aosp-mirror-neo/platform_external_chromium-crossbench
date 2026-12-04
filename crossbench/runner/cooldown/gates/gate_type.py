@@ -17,3 +17,7 @@ class CooldownGateType(ConfigEnum):
     "thermal_status",
     "Wait until Android thermalservice status drops below threshold.",
   )
+  THERMAL_STEADY = (
+    "thermal_steady",
+    "Wait for sysfs CPU temperature sliding-window stddev <= threshold.",
+  )
