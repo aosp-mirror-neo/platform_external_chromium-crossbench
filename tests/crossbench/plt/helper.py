@@ -287,6 +287,26 @@ class BaseLocalMockPlatformTestMixin(BaseMockPlatformTestCase):
       self.assertTrue(dst_link.is_symlink())
       self.assertTrue(dst_dangling.is_symlink())
 
+  def test_primary_interface_ip_mock_default(self) -> None:
+    self.assertEqual(self.platform.primary_interface_ip(), "192.0.2.1")
+
+  def test_primary_interface_ip_returns_usable_route_ipv4(self) -> None:
+    with mock.patch.object(
+      self.platform, "_probe_route_ipv4", return_value="192.168.1.42"
+    ):
+      resolved = plt.Platform.primary_interface_ip(self.platform)
+
+    self.assertEqual(resolved, "192.168.1.42")
+
+  def test_primary_interface_ip_raises_for_unusable_route_ipv4(self) -> None:
+    unusable = ("", "127.0.0.1", "0.0.0.0", "169.254.10.20", "224.0.0.1", "bad")
+    for candidate in unusable:
+      with mock.patch.object(
+        self.platform, "_probe_route_ipv4", return_value=candidate
+      ):
+        with self.assertRaisesRegex(RuntimeError, "non-loopback IPv4"):
+          plt.Platform.primary_interface_ip(self.platform)
+
 
 class BasePosixMockPlatformTestCase(BaseMockPlatformTestCase):
   platform: PosixPlatform

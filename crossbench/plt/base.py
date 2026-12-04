@@ -11,6 +11,7 @@ import datetime as dt
 import functools
 import gzip
 import inspect
+import ipaddress
 import logging
 import os
 import pathlib
@@ -896,6 +897,42 @@ class Platform(abc.ABC):
       s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
       s.bind(("localhost", 0))
       return s.getsockname()[1]
+
+  def primary_interface_ip(self) -> str:
+    """Returns the non-loopback IPv4 address of the default outbound route.
+
+    Uses a UDP socket route lookup, so on multi-homed hosts (e.g. Ethernet and
+    Wi-Fi) the OS routing table decides which interface is returned.
+
+    Raises:
+      RuntimeError: If called on a remote platform or no usable IPv4 route is
+        available.
+    """
+    self.assert_is_local()
+    candidate = self._probe_route_ipv4()
+    if self._is_usable_lan_ipv4(candidate):
+      return candidate
+    raise RuntimeError(
+      "Could not determine a non-loopback IPv4 LAN address on this host."
+    )
+
+  def _probe_route_ipv4(self) -> str:
+    try:
+      with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect(("8.8.8.8", 80))
+        return str(sock.getsockname()[0])
+    except OSError:
+      return ""
+
+  @staticmethod
+  def _is_usable_lan_ipv4(candidate: str) -> bool:
+    try:
+      ip = ipaddress.IPv4Address(candidate)
+    except ipaddress.AddressValueError:
+      return False
+    return not (
+      ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast
+    )
 
   def local_cache_dir(self, name: str | None = None) -> pth.LocalPath:
     return self.local_path(self.cache_dir(name))

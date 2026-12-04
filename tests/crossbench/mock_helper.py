@@ -206,6 +206,10 @@ class MockPlatformMixin(Platform):
   def trace_mark(self, name: str, prefix: str = "crossbench-") -> None:
     self.trace_marks.append(prefix + name)
 
+  def primary_interface_ip(self) -> str:
+    self.assert_is_local()
+    return "192.0.2.1"
+
   @property
   def has_clipboard(self) -> bool:
     return True

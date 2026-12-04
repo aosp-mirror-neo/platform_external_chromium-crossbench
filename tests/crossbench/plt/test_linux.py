@@ -588,6 +588,10 @@ class RemoteLinuxMockPlatformTestCase(_LinuxMockPlatformTestCase):
     self.expect_sh("tee", TRACE_MARKER_PATH)
     PosixPlatform.trace_mark(self.platform, "remote-mark")
 
+  def test_primary_interface_ip_remote_raises(self) -> None:
+    with self.assertRaises(RuntimeError):
+      self.platform.primary_interface_ip()
+
 
 class LinuxPlatformClipboardTestCase(PlatformClipboardTestCase):
   __test__ = True
