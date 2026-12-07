@@ -21,3 +21,7 @@ class CooldownGateType(ConfigEnum):
     "thermal_steady",
     "Wait for sysfs CPU temperature sliding-window stddev <= threshold.",
   )
+  CPU_IDLE = (
+    "cpu_idle",
+    "Wait for aggregate /proc/stat CPU utilization to settle.",
+  )

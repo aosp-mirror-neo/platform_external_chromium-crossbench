@@ -21,6 +21,7 @@
       //   "max_timeout_temp_c": 37.5
       //   "window_size": 60
       // }
+      // "cpu_idle"
     ]
   }
 }

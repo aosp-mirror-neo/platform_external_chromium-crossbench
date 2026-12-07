@@ -2517,6 +2517,25 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     ):
       self.assertIsNone(self.platform.cpu_temperature())
 
+  def test_cpu_ticks_with_su(self) -> None:
+    self.expect_sh("id", result="uid=2000(shell) gid=2000(shell)")
+    self.expect_sh("su 0 id", result="uid=0(root) gid=0(root)")
+    self.expect_sh(
+      "su 0 cat /proc/stat",
+      result="cpu  100 20 30 800 50 5 10 15 7 3\n",
+    )
+    ticks = self.platform.cpu_ticks()
+    assert ticks is not None
+    self.assertEqual((ticks.busy, ticks.total), (180, 1030))
+
+  def test_cpu_ticks_unreadable_returns_none(self) -> None:
+    self.expect_sh("id", result="uid=2000(shell) gid=2000(shell)")
+    self.expect_sh("su 0 id", result="")
+    with mock.patch.object(
+      self.platform, "cat", side_effect=OSError("Permission denied")
+    ):
+      self.assertIsNone(self.platform.cpu_ticks())
+
   def test_setup_unprovisioned_dismisses_oobe_timeout(self) -> None:
     self.expect_sh("am get-current-user", result="10\n")
     self.expect_sh("settings get global device_provisioned", result="0\n")

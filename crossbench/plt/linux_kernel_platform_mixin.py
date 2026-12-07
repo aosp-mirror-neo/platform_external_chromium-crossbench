@@ -9,7 +9,7 @@ import re
 from typing import Final, override
 
 from crossbench import path as pth
-from crossbench.plt.base import Platform, SubprocessError
+from crossbench.plt.base import CpuTicks, Platform, SubprocessError
 
 # Linux/Android thermal sysfs layout:
 #   /sys/class/thermal/
@@ -27,6 +27,7 @@ _CPU_THERMAL_TYPE_RE: Final[re.Pattern[str]] = re.compile(
   r"^(?:x86_pkg_temp|soc-thermal|cpu_thermal|cpu0-thermal|soc_max|CPU|"
   r"acpitz\d*|TCPU|sys-therm-6)$"
 )
+_PROC_STAT_PATH: Final = pth.AnyPosixPath("/proc/stat")
 
 
 class LinuxKernelPlatformMixin(Platform, metaclass=abc.ABCMeta):
@@ -124,3 +125,44 @@ class LinuxKernelPlatformMixin(Platform, metaclass=abc.ABCMeta):
       raise ValueError(
         f"Could not parse CPU temperature from {zone_temp_path}: {raw!r}"
       ) from e
+
+  def _read_proc_file(self, path: pth.AnyPath) -> str | None:
+    """Reads a /proc file (using root prefix if needed), or None on error."""
+    try:
+      if prefix := self._root_cmd_prefix:
+        return self.sh_stdout(*prefix, "cat", path)
+      return self.cat(path)
+    except (OSError, SubprocessError) as e:
+      logging.debug("Skipping unreadable proc file %s: %s", path, e)
+      return None
+
+  @override
+  def cpu_ticks(self) -> CpuTicks | None:
+    """Returns aggregate CPU busy and total jiffies parsed from /proc/stat.
+
+    Example /proc/stat contents (Linux kernel >= 2.6.33):
+      #     user nice system idle iowait irq softirq steal guest guest_nice
+      cpu   100  20   30     800  50     5   10      15    7     3
+      cpu0   50  10   15     400  25     2    5       7    3     1
+
+    Per proc(5), fields 8-9 (`guest`, `guest_nice`) are already accounted for
+    in `user` and `nice`, so we sum only `fields[:8]` for `total` and count
+    `idle` (field 3) plus optional `iowait` (field 4) as idle time. Returns
+    None if /proc/stat is unreadable (e.g. SELinux-restricted Android).
+    """
+    content = self._read_proc_file(_PROC_STAT_PATH)
+    if content is None:
+      return None
+    for line in content.splitlines():
+      if not (parts := line.split()) or parts[0] != "cpu":
+        continue
+      if len(parts) < 5:
+        raise ValueError(f"Unexpected /proc/stat cpu line: {line!r}")
+      fields = [int(value) for value in parts[1:]]
+      non_guest_fields = fields[:8]
+      total = sum(non_guest_fields)
+      idle = non_guest_fields[3]
+      if len(non_guest_fields) > 4:
+        idle += non_guest_fields[4]
+      return CpuTicks(busy=total - idle, total=total)
+    raise ValueError("Could not find aggregate cpu line in /proc/stat")

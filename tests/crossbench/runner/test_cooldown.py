@@ -9,12 +9,15 @@ from unittest import mock
 
 from crossbench import path as pth
 from crossbench.browsers.settings import Settings
+from crossbench.plt.base import CpuTicks
 from crossbench.plt.thermal import ThermalStatus
 from crossbench.runner.cooldown import (
   CooldownConfig,
   CooldownGate,
   CooldownRunner,
   CooldownTiming,
+  CpuIdleCheck,
+  CpuIdleGate,
   OsThrottledGate,
   ThermalStatusGate,
   ThermalSteadyGate,
@@ -77,6 +80,7 @@ class CooldownConfigTestCase(unittest.TestCase):
 
   def test_parse_gates_polymorphic(self) -> None:
     self.assertEqual(CooldownGate.parse("os_throttled"), OsThrottledGate())
+    self.assertEqual(CooldownGate.parse("cpu_idle"), CpuIdleGate())
     self.assertEqual(CooldownGate.parse("thermal_steady"), ThermalSteadyGate())
     self.assertEqual(
       CooldownGate.parse({"type": "os_throttled"}), OsThrottledGate()
@@ -140,6 +144,7 @@ class CooldownConfigTestCase(unittest.TestCase):
             max_timeout_temp_c=37.5,
             window_size=60,
           ),
+          CpuIdleGate(),
         ),
       ),
     )
@@ -230,9 +235,12 @@ class CooldownConfigTestCase(unittest.TestCase):
 class CooldownChecksTestCase(unittest.TestCase):
   def test_platform_validation_rejects_non_linux_android(self) -> None:
     macos = MacOsMockPlatform()
-    config = CooldownConfig(gates=(ThermalSteadyGate(max_stddev_c=3.0),))
-    with self.assertRaises(ValueError):
-      CooldownRunner(config).validate_platform(macos)
+    for config in (
+      CooldownConfig(gates=(ThermalSteadyGate(max_stddev_c=3.0),)),
+      CooldownConfig(gates=(CpuIdleGate(),)),
+    ):
+      with self.assertRaises(ValueError):
+        CooldownRunner(config).validate_platform(macos)
 
   def test_thermal_steady_check_window_and_timeout_fallback(self) -> None:
     platform = LinuxMockPlatform()
@@ -284,6 +292,37 @@ class CooldownChecksTestCase(unittest.TestCase):
       check.evaluate(dt.timedelta(seconds=0), platform)
     self.assertTrue(check.is_done)
     self.assertTrue(any("no CPU thermal zone" in msg for msg in logs.output))
+
+  def test_cpu_idle_relaxing_schedule(self) -> None:
+    platform = LinuxMockPlatform()
+    check = CpuIdleCheck()
+    # 7% busy: above 5% threshold at t=10s, below 8.75% threshold at t=30s.
+    samples = [
+      CpuTicks(busy=100, total=1000),
+      CpuTicks(busy=107, total=1100),
+      CpuTicks(busy=114, total=1200),
+    ]
+    with mock.patch.object(platform, "cpu_ticks", side_effect=samples):
+      check.evaluate(dt.timedelta(seconds=0), platform)
+      self.assertFalse(check.is_done)
+      check.evaluate(dt.timedelta(seconds=10), platform)
+      self.assertFalse(check.is_done)
+      check.evaluate(dt.timedelta(seconds=30), platform)
+      self.assertTrue(check.is_done)
+    self.assertAlmostEqual(
+      CpuIdleCheck.threshold_for_elapsed(dt.timedelta(seconds=120)), 0.20
+    )
+
+  def test_cpu_idle_skips_when_proc_stat_unreadable(self) -> None:
+    platform = LinuxMockPlatform()
+    check = CpuIdleCheck()
+    with (
+      mock.patch.object(platform, "cpu_ticks", return_value=None),
+      self.assertLogs(level="WARNING") as logs,
+    ):
+      check.evaluate(dt.timedelta(seconds=0), platform)
+    self.assertTrue(check.is_done)
+    self.assertTrue(any("/proc/stat" in msg for msg in logs.output))
 
 
 class CooldownRunnerTestCase(BaseRunnerTestCase):

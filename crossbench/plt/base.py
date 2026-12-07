@@ -137,6 +137,12 @@ class CPUFreqInfo:
   current: float
 
 
+@dataclasses.dataclass(frozen=True)
+class CpuTicks:
+  busy: int
+  total: int
+
+
 _next_platform_id: int = 0
 
 
@@ -534,6 +540,10 @@ class Platform(abc.ABC):
     raise NotImplementedError(
       f"'cpu_temperature' is not supported on {self.name}"
     )
+
+  def cpu_ticks(self) -> CpuTicks | None:
+    """Returns cumulative aggregate CPU busy and total ticks, or None."""
+    raise NotImplementedError(f"'cpu_ticks' is not supported on {self.name}")
 
   @abc.abstractmethod
   def uptime(self) -> dt.timedelta:

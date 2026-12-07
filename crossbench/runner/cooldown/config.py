@@ -39,8 +39,8 @@ class CooldownConfig(ConfigObject):
 
   Combines an optional fixed initial delay (`min_delay`) with a list of
   polymorphic cooldown `gates` (e.g. `os_throttled`, `thermal_status`,
-  `thermal_steady`) bounded by `timeout` and sampled every `poll_interval`,
-  executed at the lifecycle phase configured by `when`.
+  `thermal_steady`, `cpu_idle`) bounded by `timeout` and sampled every
+  `poll_interval`, executed at the lifecycle phase configured by `when`.
 
   Supported CLI / config inputs:
   - Duration or interactive prompt string: e.g. `"5s"`, `"3"`, `"input"`

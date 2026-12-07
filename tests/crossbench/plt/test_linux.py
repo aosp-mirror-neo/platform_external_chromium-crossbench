@@ -17,7 +17,7 @@ from crossbench.action_runner.virtual_device.virtual_device_type import (
   VirtualDeviceType,
 )
 from crossbench.helper.version import VersionParseError
-from crossbench.plt.base import Platform
+from crossbench.plt.base import CpuTicks, Platform
 from crossbench.plt.display_info import DisplayResolution
 from crossbench.plt.linux import (
   CPUFREQ_POLICY0_PATH,
@@ -138,6 +138,15 @@ class _LinuxMockPlatformTestCase(BasePosixMockPlatformTestCase):
     temp_c = self.platform.cpu_temperature()
     assert temp_c is not None
     self.assertAlmostEqual(temp_c, 38.5)
+
+  def test_cpu_ticks(self) -> None:
+    self.fs.create_file(
+      "/proc/stat",
+      contents=(
+        "cpu  100 20 30 800 50 5 10 15 7 3\ncpu0 50 10 15 400 25 2 5 7 3 1\n"
+      ),
+    )
+    self.assertEqual(self.platform.cpu_ticks(), CpuTicks(busy=180, total=1030))
 
   def test_clock_boottime_ns_invalid(self) -> None:
     proc_uptime = self.fs.create_file("/proc/uptime")

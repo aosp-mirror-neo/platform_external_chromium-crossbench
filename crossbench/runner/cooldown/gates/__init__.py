@@ -9,6 +9,7 @@ from crossbench.runner.cooldown.gates.base import (
   CooldownGate,
   CooldownGateTypeConfigParser,
 )
+from crossbench.runner.cooldown.gates.cpu_idle import CpuIdleCheck, CpuIdleGate
 from crossbench.runner.cooldown.gates.gate_type import CooldownGateType
 from crossbench.runner.cooldown.gates.os_throttled import (
   OsThrottledCheck,
@@ -31,6 +32,8 @@ __all__ = [
   "CooldownGate",
   "CooldownGateType",
   "CooldownGateTypeConfigParser",
+  "CpuIdleCheck",
+  "CpuIdleGate",
   "OsThrottledCheck",
   "OsThrottledGate",
   "PosixCooldownGate",
