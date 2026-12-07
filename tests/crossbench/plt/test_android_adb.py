@@ -2556,6 +2556,27 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     ):
       self.assertIsNone(self.platform.disk_io_operations())
 
+  def test_max_fan_speed_with_su(self) -> None:
+    self.expect_sh("getprop ro.build.characteristics", result="desktop\n")
+    self.expect_sh("which ectool", result="/system/bin/ectool\n")
+    self.expect_path_check("-e", "/system/bin/ectool", exists=True)
+    self.expect_sh("id", result="uid=2000(shell) gid=2000(shell)")
+    self.expect_sh("su 0 id", result="uid=0(root) gid=0(root)")
+    self.expect_sh(
+      "su 0 /system/bin/ectool pwmgetnumfans", result="Number of fans = 1\n"
+    )
+    self.expect_sh("su 0 /system/bin/ectool fanduty 100 --idx 0")
+    self.expect_sh("su 0 /system/bin/ectool autofanctrl")
+    self.assertTrue(self.platform.supports_fan_control)
+    with self.platform.max_fan_speed() as pulse_fan:
+      pulse_fan()
+
+  def test_max_fan_speed_non_desktop_noop(self) -> None:
+    self.expect_sh("getprop ro.build.characteristics", result="default\n")
+    self.assertFalse(self.platform.supports_fan_control)
+    with self.platform.max_fan_speed() as pulse_fan:
+      pulse_fan()
+
   def test_setup_unprovisioned_dismisses_oobe_timeout(self) -> None:
     self.expect_sh("am get-current-user", result="10\n")
     self.expect_sh("settings get global device_provisioned", result="0\n")

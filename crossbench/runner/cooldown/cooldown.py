@@ -2,6 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import contextlib
 import datetime as dt
 import logging
 import time
@@ -15,9 +16,11 @@ if TYPE_CHECKING:
   from crossbench.runner.cooldown.gates import CooldownCheck
   from crossbench.runner.runner import Runner
 
+_FAN_PULSE_MODULO: Final[int] = 5
+
 
 class CooldownRunner:
-  """Executes unified fixed-delay + dynamic polling cooldown."""
+  """Executes unified fixed-delay + multi-signal polling cooldown."""
 
   def __init__(self, config: CooldownConfig | None = None) -> None:
     self._config: Final[CooldownConfig] = config or CooldownConfig.default()
@@ -27,6 +30,10 @@ class CooldownRunner:
     return self._config
 
   def validate_platform(self, platform: Platform) -> None:
+    if self._config.fan_boost and not platform.supports_fan_control:
+      raise ValueError(
+        f"Cooldown fan_boost is not supported on {platform.name}"
+      )
     for gate in self._config.gates:
       gate.validate_platform(platform)
 
@@ -46,32 +53,40 @@ class CooldownRunner:
     if not checks:
       return
 
+    fan_ctx: contextlib.AbstractContextManager = contextlib.nullcontext(
+      lambda: None
+    )
+    if self._config.fan_boost:
+      fan_ctx = platform.max_fan_speed()
     start_mono = time.monotonic()
     deadline_mono = start_mono + self._config.timeout.total_seconds()
     tick = 0
 
-    while True:
-      elapsed = dt.timedelta(seconds=time.monotonic() - start_mono)
-      for check in checks:
-        if not check.is_done:
-          check.evaluate(elapsed, platform)
+    with fan_ctx as pulse_fan:
+      while True:
+        if self._config.fan_boost and tick % _FAN_PULSE_MODULO == 0:
+          pulse_fan()
 
-      if all(check.is_done for check in checks):
-        if tick > 0:
-          logging.info("COOLDOWN: complete after %s", elapsed)
-        return
+        elapsed = dt.timedelta(seconds=time.monotonic() - start_mono)
+        for check in checks:
+          if not check.is_done:
+            check.evaluate(elapsed, platform)
 
-      remaining = deadline_mono - time.monotonic()
-      if remaining <= 0:
-        break
+        if all(check.is_done for check in checks):
+          if tick > 0:
+            logging.info("COOLDOWN: complete after %s", elapsed)
+          return
 
-      if tick == 0:
-        logging.info("COOLDOWN")
-      tick += 1
-      sleep_duration = min(
-        self._config.poll_interval, dt.timedelta(seconds=remaining)
-      )
-      platform.sleep(sleep_duration)
+        if (remaining := deadline_mono - time.monotonic()) <= 0:
+          break
+
+        if tick == 0:
+          logging.info("COOLDOWN")
+        tick += 1
+        sleep_duration = min(
+          self._config.poll_interval, dt.timedelta(seconds=remaining)
+        )
+        platform.sleep(sleep_duration)
 
     failed = [
       type(check).__name__ for check in checks if not check.on_timeout()

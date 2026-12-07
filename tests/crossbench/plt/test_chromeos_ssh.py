@@ -293,6 +293,26 @@ CHROMEOS_RELEASE_UNIBUILD=1
     self.platform.teardown_virtual_devices()
     self.assertEqual(self.platform._virtual_devices, {})
 
+  def test_max_fan_speed_no_ectool(self) -> None:
+    self.assertTrue(self.platform.supports_fan_control)
+    with mock.patch.object(self.platform, "search_binary", return_value=None):
+      with self.platform.max_fan_speed() as pulse:
+        pulse()
+
+  def test_max_fan_speed_ectool_pulse_and_restore(self) -> None:
+    self.assertTrue(self.platform.supports_fan_control)
+    self._expect_sh_ssh("which ectool", result="/usr/sbin/ectool\n")
+    self._expect_sh_ssh("'[' -e /usr/sbin/ectool ']'", result="")
+    self._expect_sh_ssh("'[' -e /usr/sbin/ectool ']'", result="")
+    self._expect_sh_ssh(
+      "/usr/sbin/ectool pwmgetnumfans", result="Number of fans = 2\n"
+    )
+    self._expect_sh_ssh("/usr/sbin/ectool fanduty 100 --idx 0")
+    self._expect_sh_ssh("/usr/sbin/ectool fanduty 100 --idx 1")
+    self._expect_sh_ssh("/usr/sbin/ectool autofanctrl")
+    with self.platform.max_fan_speed() as pulse:
+      pulse()
+
 
 del LinuxSshMockPlatformTestCase
 

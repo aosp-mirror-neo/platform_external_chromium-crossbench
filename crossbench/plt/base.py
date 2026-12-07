@@ -551,6 +551,16 @@ class Platform(abc.ABC):
       f"'disk_io_operations' is not supported on {self.name}"
     )
 
+  @property
+  def supports_fan_control(self) -> bool:
+    """Whether this platform supports fan control via max_fan_speed()."""
+    return False
+
+  @contextlib.contextmanager
+  def max_fan_speed(self) -> Iterator[Callable[[], None]]:
+    """Best-effort context manager to hold system fans at max duty cycle."""
+    yield lambda: None
+
   @abc.abstractmethod
   def uptime(self) -> dt.timedelta:
     pass

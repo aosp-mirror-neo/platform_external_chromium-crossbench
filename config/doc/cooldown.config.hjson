@@ -5,6 +5,7 @@
     "min_delay": "0s"
     "timeout": "5m"
     "poll_interval": "1s"
+    "fan_boost": false
     "gates": [
       // Wait while platform.is_thermal_throttled() reports throttling.
       "os_throttled"

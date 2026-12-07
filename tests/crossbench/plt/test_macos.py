@@ -84,6 +84,9 @@ class MacOsMockPlatformTestCase(
       self.platform.cpu_ticks()
     with self.assertRaises(NotImplementedError):
       self.platform.disk_io_operations()
+    self.assertFalse(self.platform.supports_fan_control)
+    with self.platform.max_fan_speed() as pulse_fan:
+      pulse_fan()
 
   def test_app_version_non_existing(self):
     app_path = pth.AnyPosixPath("/Applications/Google Chrome.app")

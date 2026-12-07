@@ -13,6 +13,7 @@ from crossbench import path as pth
 from crossbench import plt
 from crossbench.parse import NumberParser, ObjectParser
 from crossbench.plt.display_info import DisplayResolution
+from crossbench.plt.ec_platform_mixin import EcPlatformMixin
 from crossbench.plt.linux_ssh import LinuxSshPlatform
 
 if TYPE_CHECKING:
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
   from crossbench.types import JsonDict
 
 
-class ChromeOsSshPlatform(LinuxSshPlatform):
+class ChromeOsSshPlatform(EcPlatformMixin, LinuxSshPlatform):
   AUTOLOGIN_PATH: Final = pth.AnyPosixPath(
     "/usr/local/autotest/bin/autologin.py"
   )

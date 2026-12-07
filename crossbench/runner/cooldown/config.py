@@ -39,8 +39,9 @@ class CooldownConfig(ConfigObject):
 
   Combines an optional fixed initial delay (`min_delay`) with a list of
   polymorphic cooldown `gates` (e.g. `os_throttled`, `thermal_status`,
-  `thermal_steady`, `cpu_idle`, `io_idle`) bounded by `timeout` and sampled
-  every `poll_interval`, executed at the lifecycle phase configured by `when`.
+  `thermal_steady`, `cpu_idle`, `io_idle`) and optional `fan_boost`, bounded by
+  `timeout` and sampled every `poll_interval`, executed at the lifecycle phase
+  configured by `when`.
 
   Supported CLI / config inputs:
   - Duration or interactive prompt string: e.g. `"5s"`, `"3"`, `"input"`
@@ -55,6 +56,7 @@ class CooldownConfig(ConfigObject):
   min_delay: dt.timedelta = dt.timedelta()
   timeout: dt.timedelta = dt.timedelta(minutes=5)
   poll_interval: dt.timedelta = dt.timedelta(seconds=1)
+  fan_boost: bool = False
   gates: tuple[CooldownGate, ...] = DEFAULT_COOLDOWN_GATES
 
   @override
@@ -127,6 +129,12 @@ class CooldownConfig(ConfigObject):
       type=DurationParser.positive_duration,
       default=dt.timedelta(seconds=1),
       help="Polling interval between device state checks.",
+    )
+    parser.add_argument(
+      "fan_boost",
+      type=ObjectParser.bool,
+      default=False,
+      help="Drive fans to max duty via ectool during cooldown when supported.",
     )
     parser.add_argument(
       "gates",

@@ -6,6 +6,7 @@
     "min_delay": "0s"
     "timeout": "5m"
     "poll_interval": "1s"
+    "fan_boost": true
     "gates": [
       {
         "type": "thermal_steady"

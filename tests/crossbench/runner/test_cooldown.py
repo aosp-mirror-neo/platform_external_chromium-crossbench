@@ -3,6 +3,7 @@
 # found in the LICENSE file.
 
 import argparse
+import contextlib
 import datetime as dt
 import unittest
 from unittest import mock
@@ -33,6 +34,7 @@ from tests.crossbench.mock_browser import (
 )
 from tests.crossbench.mock_helper import (
   AndroidAdbMockPlatform,
+  ChromeOsSshMockPlatform,
   LinuxMockPlatform,
   MacOsMockPlatform,
   MockAdb,
@@ -48,6 +50,7 @@ class CooldownConfigTestCase(unittest.TestCase):
     self.assertEqual(config.min_delay, dt.timedelta())
     self.assertEqual(config.timeout, dt.timedelta(minutes=5))
     self.assertEqual(config.poll_interval, dt.timedelta(seconds=1))
+    self.assertFalse(config.fan_boost)
     self.assertEqual(config.gates, (OsThrottledGate(),))
 
   def test_parse_timing(self) -> None:
@@ -113,26 +116,53 @@ class CooldownConfigTestCase(unittest.TestCase):
     config = CooldownConfig.parse(
       {
         "cooldown": {
+          "when": "after_browser",
           "min_delay": "2s",
-          "timeout": "3m",
-          "poll_interval": "500ms",
+          "timeout": "8m",
+          "poll_interval": "1s",
+          "fan_boost": True,
           "gates": [
             {"type": "thermal_status", "threshold": "severe"},
+            {
+              "type": "thermal_steady",
+              "max_stddev_c": 3.0,
+              "max_timeout_temp_c": 40.0,
+              "window_size": 30,
+            },
+            "cpu_idle",
+            {"gate": "io_idle", "window_size": 45},
           ],
         }
       }
     )
+    self.assertIs(config.when, CooldownTiming.AFTER_BROWSER)
     self.assertEqual(config.min_delay, dt.timedelta(seconds=2))
-    self.assertEqual(config.timeout, dt.timedelta(minutes=3))
-    self.assertEqual(config.poll_interval, dt.timedelta(milliseconds=500))
+    self.assertEqual(config.timeout, dt.timedelta(minutes=8))
+    self.assertEqual(config.poll_interval, dt.timedelta(seconds=1))
+    self.assertTrue(config.fan_boost)
     self.assertEqual(
-      config.gates, (ThermalStatusGate(threshold=ThermalStatus.SEVERE),)
+      config.gates,
+      (
+        ThermalStatusGate(threshold=ThermalStatus.SEVERE),
+        ThermalSteadyGate(
+          max_stddev_c=3.0, max_timeout_temp_c=40.0, window_size=30
+        ),
+        CpuIdleGate(),
+        IoIdleGate(window_size=45),
+      ),
     )
 
   def test_parse_inline_hjson(self) -> None:
-    config = CooldownConfig.parse('{min_delay: "4s", gates: []}')
+    empty_config = CooldownConfig.parse('{min_delay: "4s", gates: []}')
+    self.assertEqual(empty_config.min_delay, dt.timedelta(seconds=4))
+    self.assertEqual(empty_config.gates, ())
+
+    config = CooldownConfig.parse(
+      '{min_delay: "4s", '
+      'gates: ["cpu_idle", {type: "io_idle", window_size: 5}]}'
+    )
     self.assertEqual(config.min_delay, dt.timedelta(seconds=4))
-    self.assertEqual(config.gates, ())
+    self.assertEqual(config.gates, (CpuIdleGate(), IoIdleGate(window_size=5)))
 
   def test_parse_doc_config(self) -> None:
     doc_path = pth.ROOT_DIR / "config/doc/cooldown.config.hjson"
@@ -145,6 +175,7 @@ class CooldownConfigTestCase(unittest.TestCase):
     self.assertEqual(
       config,
       CooldownConfig(
+        fan_boost=True,
         gates=(
           ThermalSteadyGate(
             max_stddev_c=3.0,
@@ -278,9 +309,13 @@ class CooldownChecksTestCase(unittest.TestCase):
       CooldownConfig(gates=(ThermalSteadyGate(max_stddev_c=3.0),)),
       CooldownConfig(gates=(CpuIdleGate(),)),
       CooldownConfig(gates=(IoIdleGate(),)),
+      CooldownConfig(fan_boost=True),
     ):
       with self.assertRaises(ValueError):
         CooldownRunner(config).validate_platform(macos)
+    linux = LinuxMockPlatform()
+    with self.assertRaises(ValueError):
+      CooldownRunner(CooldownConfig(fan_boost=True)).validate_platform(linux)
 
   def test_thermal_steady_check_window_and_timeout_fallback(self) -> None:
     platform = LinuxMockPlatform()
@@ -391,7 +426,8 @@ class CooldownChecksTestCase(unittest.TestCase):
 
 class CooldownRunnerTestCase(BaseRunnerTestCase):
   def _make_adb_platform(self) -> AndroidAdbMockPlatform:
-    self.fs.create_file("/usr/bin/adb", contents="adb")
+    if not self.fs.exists("/usr/bin/adb"):
+      self.fs.create_file("/usr/bin/adb", contents="adb")
     self.platform.expect_sh(
       "/usr/bin/adb",
       "devices",
@@ -411,6 +447,42 @@ class CooldownRunnerTestCase(BaseRunnerTestCase):
         cooldown_config=config,
         in_memory_result_db=True,
       )
+
+  def test_fan_boost_platform_validation_chromeos_and_android_desktop(
+    self,
+  ) -> None:
+    runner = CooldownRunner(CooldownConfig(fan_boost=True))
+
+    desktop_adb = self._make_adb_platform()
+    self.platform.expect_sh(
+      "/usr/bin/adb",
+      "-s",
+      "123",
+      "shell",
+      "getprop ro.build.characteristics",
+      result="desktop\n",
+    )
+    self.assertTrue(desktop_adb.supports_fan_control)
+    runner.validate_platform(desktop_adb)
+
+    phone_adb = self._make_adb_platform()
+    self.platform.expect_sh(
+      "/usr/bin/adb",
+      "-s",
+      "123",
+      "shell",
+      "getprop ro.build.characteristics",
+      result="default\n",
+    )
+    self.assertFalse(phone_adb.supports_fan_control)
+    with self.assertRaises(ValueError):
+      runner.validate_platform(phone_adb)
+
+    cros_platform = ChromeOsSshMockPlatform(
+      self.platform, host="cros-dut", port=22, ssh_port=22, ssh_user="root"
+    )
+    self.assertTrue(cros_platform.supports_fan_control)
+    runner.validate_platform(cros_platform)
 
   def test_min_delay_and_os_throttled_recovery(self) -> None:
     runner = self.single_story_runner()
@@ -440,6 +512,49 @@ class CooldownRunnerTestCase(BaseRunnerTestCase):
       ],
     )
 
+  def test_independent_latching_and_fan_boost_pulsing(self) -> None:
+    runner = self.single_story_runner()
+    linux_platform = LinuxMockPlatform()
+    config = CooldownConfig(
+      poll_interval=dt.timedelta(seconds=1),
+      timeout=dt.timedelta(seconds=30),
+      fan_boost=True,
+      gates=(
+        ThermalSteadyGate(max_stddev_c=0.5, window_size=6),
+        CpuIdleGate(),
+      ),
+    )
+    cooldown_runner = CooldownRunner(config)
+    pulse_mock = mock.MagicMock()
+
+    @contextlib.contextmanager
+    def fake_max_fan():
+      yield pulse_mock
+
+    # CPU idle latches on tick 1 (2% usage < 5%): cpu_ticks should only be
+    # queried twice (tick 0 and tick 1), while cpu_temperature runs 6 ticks
+    # (ticks 0..5), pulsing fans at tick 0 and tick 5.
+    with (
+      mock.patch.object(
+        linux_platform, "max_fan_speed", side_effect=fake_max_fan
+      ),
+      mock.patch.object(
+        linux_platform,
+        "cpu_ticks",
+        side_effect=[CpuTicks(0, 100), CpuTicks(2, 200)],
+      ) as cpu_ticks_mock,
+      mock.patch.object(
+        linux_platform,
+        "cpu_temperature",
+        side_effect=[36.0, 36.1, 36.0, 36.2, 36.1, 36.0],
+      ) as temp_mock,
+      mock.patch.object(linux_platform, "sleep"),
+    ):
+      cooldown_runner.wait(runner, linux_platform)
+    self.assertEqual(cpu_ticks_mock.call_count, 2)
+    self.assertEqual(temp_mock.call_count, 6)
+    self.assertEqual(pulse_mock.call_count, 2)
+
   def test_android_thermal_status_threshold_wait(self) -> None:
     adb_platform = self._make_adb_platform()
     browser = MockChromeAndroidStable(
@@ -455,10 +570,6 @@ class CooldownRunnerTestCase(BaseRunnerTestCase):
       throw=True,
       in_memory_result_db=True,
     )
-    # Run 0: cooldown polls SEVERE -> LIGHT (< MODERATE), then passive monitor
-    # records start (LIGHT) + teardown (NONE).
-    # Run 1: cooldown polls NONE (< MODERATE), then passive monitor records
-    # start (NONE) + teardown (MODERATE).
     for status in (3, 1, 1, 0, 0, 0, 2):
       adb_platform.expect_sh(
         "dumpsys",

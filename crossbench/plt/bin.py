@@ -543,6 +543,9 @@ class Binaries:
     ),
   )
   CPIO: ClassVar = LinuxBinary("cpio")
+  ECTOOL: ClassVar[Binary] = Binary(
+    "ectool", chromeos="ectool", android="ectool"
+  )
   FFMPEG: ClassVar = Binary("ffmpeg", posix="ffmpeg")
   GCERT: ClassVar = Binary("gcert", posix="gcert")
   GCERTSTATUS: ClassVar = Binary("gcertstatus", posix="gcertstatus")

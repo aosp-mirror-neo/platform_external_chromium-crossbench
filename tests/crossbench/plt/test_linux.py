@@ -447,6 +447,12 @@ class LocalLinuxMockPlatformTestCase(
       ["I|0|crossbench-test-mark\n"],
     )
 
+  def test_supports_fan_control_false(self) -> None:
+    self.assertFalse(self.platform.supports_fan_control)
+    with self.platform.max_fan_speed() as pulse:
+      pulse()
+    self.assertFalse(self.platform.sh_cmds)
+
 
 class RemoteLinuxMockPlatformTestCase(_LinuxMockPlatformTestCase):
   @override

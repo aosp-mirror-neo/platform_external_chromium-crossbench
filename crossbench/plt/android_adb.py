@@ -66,6 +66,7 @@ from crossbench.plt.display_info import (
   DisplayRefreshRateResult,
   DisplayResolution,
 )
+from crossbench.plt.ec_platform_mixin import EcPlatformMixin
 from crossbench.plt.evemu_platform_mixin import (
   DEVICE_SETTLE_DELAY,
   W3C_TO_LINUX,
@@ -1154,7 +1155,10 @@ class _AndroidDeviceConfigReader:
 
 
 class AndroidAdbPlatform(
-  EvemuPlatformMixin, LinuxKernelPlatformMixin, RemotePosixPlatform
+  EvemuPlatformMixin,
+  LinuxKernelPlatformMixin,
+  EcPlatformMixin,
+  RemotePosixPlatform,
 ):
   def __init__(
     self,
@@ -1411,6 +1415,11 @@ class AndroidAdbPlatform(
   @override
   def is_android(self) -> bool:
     return True
+
+  @property
+  @override
+  def supports_fan_control(self) -> bool:
+    return self.is_desktop
 
   @functools.cached_property
   @override
