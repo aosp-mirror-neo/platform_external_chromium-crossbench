@@ -82,6 +82,8 @@ class MacOsMockPlatformTestCase(
       self.platform.cpu_temperature()
     with self.assertRaises(NotImplementedError):
       self.platform.cpu_ticks()
+    with self.assertRaises(NotImplementedError):
+      self.platform.disk_io_operations()
 
   def test_app_version_non_existing(self):
     app_path = pth.AnyPosixPath("/Applications/Google Chrome.app")

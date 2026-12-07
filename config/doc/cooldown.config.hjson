@@ -22,6 +22,10 @@
       //   "window_size": 60
       // }
       // "cpu_idle"
+      // {
+      //   "type": "io_idle"
+      //   "window_size": 60
+      // }
     ]
   }
 }

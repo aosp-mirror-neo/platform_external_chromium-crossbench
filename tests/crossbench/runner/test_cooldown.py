@@ -18,6 +18,8 @@ from crossbench.runner.cooldown import (
   CooldownTiming,
   CpuIdleCheck,
   CpuIdleGate,
+  IoIdleCheck,
+  IoIdleGate,
   OsThrottledGate,
   ThermalStatusGate,
   ThermalSteadyGate,
@@ -81,6 +83,7 @@ class CooldownConfigTestCase(unittest.TestCase):
   def test_parse_gates_polymorphic(self) -> None:
     self.assertEqual(CooldownGate.parse("os_throttled"), OsThrottledGate())
     self.assertEqual(CooldownGate.parse("cpu_idle"), CpuIdleGate())
+    self.assertEqual(CooldownGate.parse("io_idle"), IoIdleGate())
     self.assertEqual(CooldownGate.parse("thermal_steady"), ThermalSteadyGate())
     self.assertEqual(
       CooldownGate.parse({"type": "os_throttled"}), OsThrottledGate()
@@ -100,6 +103,10 @@ class CooldownConfigTestCase(unittest.TestCase):
     self.assertEqual(
       ThermalSteadyGate.parse("2.5"),
       ThermalSteadyGate(max_stddev_c=2.5),
+    )
+    self.assertEqual(
+      IoIdleGate.parse("20"),
+      IoIdleGate(window_size=20),
     )
 
   def test_parse_dict_and_wrapper(self) -> None:
@@ -145,9 +152,33 @@ class CooldownConfigTestCase(unittest.TestCase):
             window_size=60,
           ),
           CpuIdleGate(),
+          IoIdleGate(window_size=60),
         ),
       ),
     )
+
+  def test_parse_io_idle_gate(self) -> None:
+    self.assertEqual(IoIdleGate.parse("20"), IoIdleGate(window_size=20))
+    self.assertEqual(
+      IoIdleGate.parse({"window_size": 30}),
+      IoIdleGate(window_size=30),
+    )
+    self.assertEqual(
+      CooldownGate.parse({"gate": "io_idle", "window_size": 45}),
+      IoIdleGate(window_size=45),
+    )
+    self.assertEqual(
+      IoIdleGate.parse("{window_size: 15}"),
+      IoIdleGate(window_size=15),
+    )
+    for invalid in (
+      {"window_size": 0},
+      {"window_size": -5},
+      {"type": "os_throttled"},
+    ):
+      with self.subTest(invalid=invalid):
+        with self.assertRaises(argparse.ArgumentTypeError):
+          IoIdleGate.parse(invalid)
 
   def test_parse_thermal_steady_gate(self) -> None:
     self.assertEqual(
@@ -227,6 +258,14 @@ class CooldownConfigTestCase(unittest.TestCase):
         {
           "timeout": "30s",
           "poll_interval": "1s",
+          "gates": [{"type": "io_idle", "window_size": 60}],
+        }
+      )
+    with self.assertRaisesRegex(argparse.ArgumentTypeError, "window duration"):
+      CooldownConfig.parse(
+        {
+          "timeout": "30s",
+          "poll_interval": "1s",
           "gates": [{"type": "thermal_steady", "window_size": 60}],
         }
       )
@@ -238,6 +277,7 @@ class CooldownChecksTestCase(unittest.TestCase):
     for config in (
       CooldownConfig(gates=(ThermalSteadyGate(max_stddev_c=3.0),)),
       CooldownConfig(gates=(CpuIdleGate(),)),
+      CooldownConfig(gates=(IoIdleGate(),)),
     ):
       with self.assertRaises(ValueError):
         CooldownRunner(config).validate_platform(macos)
@@ -323,6 +363,30 @@ class CooldownChecksTestCase(unittest.TestCase):
       check.evaluate(dt.timedelta(seconds=0), platform)
     self.assertTrue(check.is_done)
     self.assertTrue(any("/proc/stat" in msg for msg in logs.output))
+
+  def test_io_idle_sliding_window(self) -> None:
+    platform = LinuxMockPlatform()
+    check = IoIdleCheck(window_size=4)
+    # Deltas: +5, 0, +2, 0 (2/4 zeros -> not > 2), then 0 (window [0, +2, 0, 0]
+    # -> 3/4 zeros > 2 -> done).
+    ops = [100, 105, 105, 107, 107, 107]
+    with mock.patch.object(platform, "disk_io_operations", side_effect=ops):
+      for step in range(5):
+        check.evaluate(dt.timedelta(seconds=step), platform)
+        self.assertFalse(check.is_done)
+      check.evaluate(dt.timedelta(seconds=5), platform)
+      self.assertTrue(check.is_done)
+
+  def test_io_idle_skips_when_proc_diskstats_unreadable(self) -> None:
+    platform = LinuxMockPlatform()
+    check = IoIdleCheck(window_size=4)
+    with (
+      mock.patch.object(platform, "disk_io_operations", return_value=None),
+      self.assertLogs(level="WARNING") as logs,
+    ):
+      check.evaluate(dt.timedelta(seconds=0), platform)
+    self.assertTrue(check.is_done)
+    self.assertTrue(any("/proc/diskstats" in msg for msg in logs.output))
 
 
 class CooldownRunnerTestCase(BaseRunnerTestCase):

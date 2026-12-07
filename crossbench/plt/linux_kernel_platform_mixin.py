@@ -28,6 +28,13 @@ _CPU_THERMAL_TYPE_RE: Final[re.Pattern[str]] = re.compile(
   r"acpitz\d*|TCPU|sys-therm-6)$"
 )
 _PROC_STAT_PATH: Final = pth.AnyPosixPath("/proc/stat")
+_PROC_DISKSTATS_PATH: Final = pth.AnyPosixPath("/proc/diskstats")
+# Match whole physical block devices only (sdX, vdX, hdX, nvmeXnY, mmcblkN,
+# ufsX) so partitions (e.g. sda1, nvme0n1p1) are not double-counted and
+# virtual devices (loop*, ram*, zram*, dm-*) are ignored.
+_WHOLE_DISK_DEV_RE: Final[re.Pattern[str]] = re.compile(
+  r"^(?:[svh]d[a-z]+|nvme\d+n\d+|mmcblk\d+|ufs[a-z]*)$"
+)
 
 
 class LinuxKernelPlatformMixin(Platform, metaclass=abc.ABCMeta):
@@ -166,3 +173,30 @@ class LinuxKernelPlatformMixin(Platform, metaclass=abc.ABCMeta):
         idle += non_guest_fields[4]
       return CpuTicks(busy=total - idle, total=total)
     raise ValueError("Could not find aggregate cpu line in /proc/stat")
+
+  @override
+  def disk_io_operations(self) -> int | None:
+    """Returns cumulative whole-disk read + write ops from /proc/diskstats.
+
+    Example /proc/diskstats rows (space-separated; see kernel iostats.rst):
+      # idx: 0    1  2         3(reads) 4  5    6   7(writes) ...
+           259    0  nvme0n1   100      0  800  10  200       0 1600 20 ...
+           259    1  nvme0n1p1  90      0  700   9  190       0 1500 19 ...
+             7    0  loop0      50      0  100   0   50       0  100  0 ...
+
+    We sum field 3 (reads completed) and field 7 (writes completed) only for
+    whole physical disks matching `_WHOLE_DISK_DEV_RE`. Returns None if
+    /proc/diskstats is unreadable (e.g. SELinux-restricted Android).
+    """
+    content = self._read_proc_file(_PROC_DISKSTATS_PATH)
+    if content is None:
+      return None
+    total_ops = 0
+    for line in content.splitlines():
+      parts = line.split()
+      if len(parts) < 8:
+        continue
+      if not _WHOLE_DISK_DEV_RE.match(parts[2]):
+        continue
+      total_ops += int(parts[3]) + int(parts[7])
+    return total_ops

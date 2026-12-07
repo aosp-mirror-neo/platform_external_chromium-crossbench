@@ -545,6 +545,12 @@ class Platform(abc.ABC):
     """Returns cumulative aggregate CPU busy and total ticks, or None."""
     raise NotImplementedError(f"'cpu_ticks' is not supported on {self.name}")
 
+  def disk_io_operations(self) -> int | None:
+    """Returns cumulative whole-disk read and write operations, or None."""
+    raise NotImplementedError(
+      f"'disk_io_operations' is not supported on {self.name}"
+    )
+
   @abc.abstractmethod
   def uptime(self) -> dt.timedelta:
     pass

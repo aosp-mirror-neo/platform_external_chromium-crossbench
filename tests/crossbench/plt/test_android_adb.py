@@ -2536,6 +2536,26 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     ):
       self.assertIsNone(self.platform.cpu_ticks())
 
+  def test_disk_io_operations_with_su(self) -> None:
+    self.expect_sh("id", result="uid=2000(shell) gid=2000(shell)")
+    self.expect_sh("su 0 id", result="uid=0(root) gid=0(root)")
+    self.expect_sh(
+      "su 0 cat /proc/diskstats",
+      result=(
+        " 259       0 nvme0n1 100 0 800 10 200 0 1600 20 0 5 30\n"
+        " 259       1 nvme0n1p1 90 0 700 9 190 0 1500 19 0 5 28\n"
+      ),
+    )
+    self.assertEqual(self.platform.disk_io_operations(), 300)
+
+  def test_disk_io_operations_unreadable_returns_none(self) -> None:
+    self.expect_sh("id", result="uid=2000(shell) gid=2000(shell)")
+    self.expect_sh("su 0 id", result="")
+    with mock.patch.object(
+      self.platform, "cat", side_effect=OSError("Permission denied")
+    ):
+      self.assertIsNone(self.platform.disk_io_operations())
+
   def test_setup_unprovisioned_dismisses_oobe_timeout(self) -> None:
     self.expect_sh("am get-current-user", result="10\n")
     self.expect_sh("settings get global device_provisioned", result="0\n")

@@ -25,3 +25,7 @@ class CooldownGateType(ConfigEnum):
     "cpu_idle",
     "Wait for aggregate /proc/stat CPU utilization to settle.",
   )
+  IO_IDLE = (
+    "io_idle",
+    "Wait for /proc/diskstats block I/O transfers to settle.",
+  )

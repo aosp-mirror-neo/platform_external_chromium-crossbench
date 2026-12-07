@@ -148,6 +148,21 @@ class _LinuxMockPlatformTestCase(BasePosixMockPlatformTestCase):
     )
     self.assertEqual(self.platform.cpu_ticks(), CpuTicks(busy=180, total=1030))
 
+  def test_disk_io_operations(self) -> None:
+    self.fs.create_file(
+      "/proc/diskstats",
+      contents=(
+        "   7       0 loop0 50 0 100 0 50 0 100 0 0 0 0\n"
+        " 252       0 zram0 99 0 200 0 99 0 200 0 0 0 0\n"
+        " 253       0 dm-0 88 0 300 0 88 0 300 0 0 0 0\n"
+        " 259       0 nvme0n1 100 0 800 10 200 0 1600 20 0 5 30\n"
+        " 259       1 nvme0n1p1 90 0 700 9 190 0 1500 19 0 5 28\n"
+        "   8       0 sda 10 0 80 1 20 0 160 2 0 1 3\n"
+        "   8       1 sda1 10 0 80 1 20 0 160 2 0 1 3\n"
+      ),
+    )
+    self.assertEqual(self.platform.disk_io_operations(), 330)
+
   def test_clock_boottime_ns_invalid(self) -> None:
     proc_uptime = self.fs.create_file("/proc/uptime")
     for invalid in ("", "\n", "abc 1.0"):
