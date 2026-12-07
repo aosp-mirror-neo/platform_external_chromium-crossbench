@@ -17,7 +17,6 @@ from crossbench.benchmarks.motionmark.motionmark_1 import (
 if TYPE_CHECKING:
   from crossbench.benchmarks.base import VersionParts
   from crossbench.runner.actions import Actions
-  from crossbench.runner.run import Run
   from crossbench.runner.runner import Runner
 
 
@@ -31,12 +30,7 @@ class MotionMark2PreviewProbe(MotionMark1Probe):
 
 
 class MotionMark2PreviewProbeContext(MotionMark1ProbeContext):
-  JS: ClassVar[str] = """
-    const runnerClient = window.benchmarkController?.runnerClient ||
-        window.benchmarkRunnerClient;
-    const calculator = runnerClient?.scoreCalculator || runnerClient?.results;
-    return calculator?.results;
-  """
+  pass
 
 
 class MotionMark2PreviewStory(MotionMark1Story):
@@ -118,25 +112,6 @@ class MotionMark2PreviewStory(MotionMark1Story):
     assert isinstance(num_enabled, int)
     assert num_enabled > 0, f"No tests were enabled for {self._substories}"
     actions.wait(0.1)
-
-  @override
-  def run(self, run: Run) -> None:
-    with run.actions("Running") as actions:
-      actions.js("window.benchmarkController.startBenchmark()")
-      actions.wait(self.fast_duration)
-    with run.actions("Waiting for completion") as actions:
-      actions.wait_js_condition(
-        """
-          const runnerClient = window.benchmarkController?.runnerClient ||
-              window.benchmarkRunnerClient;
-          const calculator = runnerClient?.scoreCalculator ||
-              runnerClient?.results;
-          return Boolean(calculator?._results);
-          """,
-        0.5,
-        timeout=self.slow_duration,
-        delay=self.substory_duration / 4,
-      )
 
 
 class MotionMark2PreviewBenchmark(MotionMark1Benchmark):

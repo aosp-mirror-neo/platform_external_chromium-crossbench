@@ -117,7 +117,10 @@ class MotionMark1Probe(BenchmarkProbeMixin, JsonResultProbe, abc.ABC):
 
 class MotionMark1ProbeContext(JsonResultProbeContext):
   JS: ClassVar[str] = """
-    return window.benchmarkRunnerClient.results.results;
+    const runnerClient = window.benchmarkController?.runnerClient ||
+        window.benchmarkRunnerClient;
+    const calculator = runnerClient?.scoreCalculator || runnerClient?.results;
+    return calculator?.results;
   """
 
   @override
@@ -321,7 +324,11 @@ class MotionMark1Story(PressBenchmarkStory):
     with run.actions("Waiting for completion") as actions:
       actions.wait_js_condition(
         """
-          return window.benchmarkRunnerClient.results._results != undefined
+          const runnerClient = window.benchmarkController?.runnerClient ||
+              window.benchmarkRunnerClient;
+          const calculator = runnerClient?.scoreCalculator ||
+              runnerClient?.results;
+          return Boolean(calculator?._results);
           """,
         0.5,
         timeout=self.slow_duration,
