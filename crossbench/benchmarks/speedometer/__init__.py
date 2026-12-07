@@ -31,10 +31,3 @@ benchmark_classes: Final = (
   Speedometer31Benchmark,
   SpeedometerMainBenchmark,
 )
-
-_versions = set()
-for benchmark_cls in benchmark_classes:
-  assert benchmark_cls.version() not in _versions, (
-    f"Got duplicated benchmark version for {benchmark_cls}"
-  )
-  _versions.add(benchmark_cls.version())

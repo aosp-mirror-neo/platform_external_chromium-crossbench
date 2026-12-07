@@ -22,6 +22,7 @@ from crossbench.benchmarks.web_power.base import WebPowerBenchmarkBase
 from tests import test_helper
 
 if TYPE_CHECKING:
+  from crossbench.benchmarks.base import VersionParts
   from crossbench.stories.story import Story
 
 EXCLUDED_BENCHMARKS: Final[tuple[type[Benchmark], ...]] = (
@@ -89,6 +90,21 @@ class AllBenchmarksTestCase(unittest.TestCase):
         continue
       self.assertNotIn(benchmark_cls.DEFAULT_STORY_CLS, seen_story_classes)
       seen_story_classes.add(benchmark_cls.DEFAULT_STORY_CLS)
+
+  def test_press_benchmark_unique_versions(self):
+    # Press benchmarks of one family (e.g. all Speedometer versions) share a
+    # base name and are told apart by their version, so no two of them may
+    # report the same version.
+    seen_versions: dict[str, set[VersionParts]] = {}
+    for benchmark_cls in ALL:
+      if not issubclass(benchmark_cls, PressBenchmark):
+        continue
+      with self.subTest(benchmark_cls=benchmark_cls.__name__):
+        family_versions = seen_versions.setdefault(
+          benchmark_cls.base_name(), set()
+        )
+        self.assertNotIn(benchmark_cls.version(), family_versions)
+        family_versions.add(benchmark_cls.version())
 
   def test_press_benchmark_local_dirs(self):
     for benchmark_cls in ALL:
