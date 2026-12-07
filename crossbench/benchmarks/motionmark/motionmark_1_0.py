@@ -44,10 +44,6 @@ class MotionMark10Benchmark(MotionMark1Benchmark):
   """
 
   NAME: ClassVar[str] = "motionmark_1.0"
+  _VERSION: ClassVar[VersionParts] = (1, 0)
   DEFAULT_STORY_CLS: ClassVar = MotionMark10Story
   PROBES: ClassVar = (MotionMark10Probe,)
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return (1, 0)

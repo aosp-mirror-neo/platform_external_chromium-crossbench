@@ -80,14 +80,10 @@ class SpeedometerMainBenchmark(Speedometer3Benchmark):
   """
 
   NAME: ClassVar[str] = "speedometer_main"
+  _VERSION: ClassVar[VersionParts] = ("main",)
   DEFAULT_STORY_CLS: ClassVar[type[SpeedometerMainStory]] = SpeedometerMainStory
   PROBES: ClassVar[ProbeClsTupleT] = (SpeedometerMainProbe,)
   STORY_FILTER_CLS: ClassVar = SpeedometerMainBenchmarkStoryFilter
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return ("main",)
 
   @classmethod
   @override

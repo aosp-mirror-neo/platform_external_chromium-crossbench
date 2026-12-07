@@ -396,10 +396,9 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
       config.config_dir() / "benchmark" / "web_power" / "device_config.hjson"
     )
 
-  @classmethod
   @override
-  def version(cls) -> VersionParts:
-    return cls.parse_version(VERSION_STRING)
+  def version(self) -> VersionParts:
+    return self.parse_version(VERSION_STRING)
 
   @override
   def required_device_config(self, platform: Platform) -> RequiredDeviceConfig:

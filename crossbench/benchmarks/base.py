@@ -49,6 +49,11 @@ if TYPE_CHECKING:
 type VersionParts = tuple[str] | tuple[int, ...]
 
 
+def format_version(version: VersionParts) -> str:
+  """Returns the dot-separated form of a benchmark version, e.g. "3.1"."""
+  return ".".join(map(str, version))
+
+
 class BenchmarkDescription(TypedDict):
   name: str
   aliases: tuple[str, ...] | str
@@ -100,14 +105,17 @@ class Benchmark(abc.ABC):
   def base_name(cls) -> str:
     return cls.NAME
 
-  @classmethod
-  def version(cls) -> VersionParts:
+  def version(self) -> VersionParts:
+    """Returns the version this benchmark instance runs.
+
+    Subclasses override this to report their version, which may depend on
+    per-run arguments.
+    """
     return ("default",)
 
-  @classmethod
-  def version_str(cls) -> str:
+  def version_str(self) -> str:
     """Return a dot-separated string representation of the benchmark version."""
-    return ".".join(map(str, cls.version()))
+    return format_version(self.version())
 
   @classmethod
   def parse_version(cls, value: str) -> VersionParts:
@@ -828,6 +836,15 @@ class PressBenchmark(SubStoryBenchmark):
   # Port 0 lets the local file server pick a free port, which is then
   # reverse-forwarded to the device and used to build the story URL.
   LOCAL_FILE_SERVER_URL: ClassVar[str] = "http://localhost:0"
+  # The benchmark version. Every concrete press benchmark must set it: it is
+  # read without an instance to build CLI aliases and describe(). There is
+  # no default, so a missing version fails loudly. Code outside this class
+  # hierarchy should call version() instead.
+  _VERSION: ClassVar[VersionParts]
+
+  @override
+  def version(self) -> VersionParts:
+    return self._VERSION
 
   @classmethod
   @abc.abstractmethod
@@ -840,14 +857,9 @@ class PressBenchmark(SubStoryBenchmark):
     raise NotImplementedError
 
   @classmethod
-  @abc.abstractmethod
-  def version(cls) -> VersionParts:
-    raise NotImplementedError
-
-  @classmethod
   @override
   def aliases(cls) -> tuple[str, ...]:
-    raw_version: VersionParts = cls.version()
+    raw_version: VersionParts = cls._VERSION
     is_branch_version = len(raw_version) == 1 and isinstance(
       raw_version[0], str
     )
@@ -965,7 +977,7 @@ class PressBenchmark(SubStoryBenchmark):
     data["url"] = cls.DEFAULT_STORY_CLS.URL
     data["url_official"] = cls.DEFAULT_STORY_CLS.URL_OFFICIAL
     data["url_local"] = cls.DEFAULT_STORY_CLS.URL_LOCAL
-    data["version"] = ".".join(map(str, cls.version()))
+    data["version"] = format_version(cls._VERSION)
     return data
 
   def __init__(

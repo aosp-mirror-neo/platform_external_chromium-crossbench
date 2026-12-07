@@ -47,6 +47,13 @@ def all_benchmark_classes() -> tuple[type[Benchmark], ...]:
       yield from all_subclasses(sub_cls)
       if inspect.isabstract(sub_cls):
         continue
+      # Intermediate base classes (e.g. Speedometer3Benchmark) share code
+      # between versions and are not runnable benchmarks themselves. Python
+      # does not always treat them as abstract, since they may implement
+      # every abstract method, so skip any class that does not define its
+      # own NAME.
+      if "NAME" not in vars(sub_cls):
+        continue
       if sub_cls in EXCLUDED_BENCHMARKS:
         continue
       yield sub_cls
@@ -103,8 +110,8 @@ class AllBenchmarksTestCase(unittest.TestCase):
         family_versions = seen_versions.setdefault(
           benchmark_cls.base_name(), set()
         )
-        self.assertNotIn(benchmark_cls.version(), family_versions)
-        family_versions.add(benchmark_cls.version())
+        self.assertNotIn(benchmark_cls._VERSION, family_versions)
+        family_versions.add(benchmark_cls._VERSION)
 
   def test_press_benchmark_local_dirs(self):
     for benchmark_cls in ALL:

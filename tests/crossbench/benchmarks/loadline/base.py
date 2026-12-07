@@ -79,12 +79,11 @@ class BaseLoadLineTestCase(SubStoryTestCase, metaclass=abc.ABCMeta):
       self.assertIn(self.loadline_version_string, mock_stdout.getvalue())
 
   def test_benchmark_version(self) -> None:
-    version = self.benchmark_cls.version()
+    benchmark = self.benchmark_cls.from_cli_args(self.parse_args())
+    version = benchmark.version()
 
     self.assertTrue(all(isinstance(part, int) for part in version))
-    self.assertEqual(
-      self.benchmark_cls.version_str(), self.loadline_version_string
-    )
+    self.assertEqual(benchmark.version_str(), self.loadline_version_string)
 
   @abc.abstractmethod
   def _get_interactive_pages(self, benchmark) -> Sequence[InteractivePage]:

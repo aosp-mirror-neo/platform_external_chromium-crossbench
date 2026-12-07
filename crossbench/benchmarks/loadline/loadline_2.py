@@ -262,10 +262,9 @@ class LoadLine2Benchmark(LoadLineBenchmark):
   DEFAULT_REPETITIONS: ClassVar = 50
   DETERMINISTIC: bool = False
 
-  @classmethod
   @override
-  def version(cls) -> VersionParts:
-    return cls.parse_version(VERSION_STRING)
+  def version(self) -> VersionParts:
+    return self.parse_version(VERSION_STRING)
 
   def __init__(self, *args, deterministic: bool = False, **kwargs) -> None:
     super().__init__(*args, **kwargs)

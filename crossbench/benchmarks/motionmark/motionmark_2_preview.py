@@ -120,17 +120,13 @@ class MotionMark2PreviewBenchmark(MotionMark1Benchmark):
   """
 
   NAME: ClassVar[str] = "motionmark_2.0-preview"
+  _VERSION: ClassVar[VersionParts] = (2, 0)
   DEFAULT_STORY_CLS: ClassVar[type[MotionMark2PreviewStory]] = (
     MotionMark2PreviewStory
   )
   PROBES: ClassVar[tuple[type[MotionMark2PreviewProbe], ...]] = (
     MotionMark2PreviewProbe,
   )
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return (2, 0)
 
   @classmethod
   @override

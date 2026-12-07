@@ -45,10 +45,6 @@ class Speedometer20Benchmark(SpeedometerBenchmark):
   """
 
   NAME: ClassVar[str] = "speedometer_2.0"
+  _VERSION: ClassVar[VersionParts] = (2, 0)
   DEFAULT_STORY_CLS: ClassVar = Speedometer20Story
   PROBES: ClassVar[ProbeClsTupleT] = (Speedometer20Probe,)
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return (2, 0)

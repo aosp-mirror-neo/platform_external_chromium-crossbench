@@ -50,14 +50,10 @@ class Speedometer31Benchmark(Speedometer3Benchmark):
   """
 
   NAME: ClassVar[str] = "speedometer_3.1"
+  _VERSION: ClassVar[VersionParts] = (3, 1)
   DEFAULT_STORY_CLS: ClassVar[type[Speedometer31Story]] = Speedometer31Story
   PROBES: ClassVar[ProbeClsTupleT] = (Speedometer31Probe,)
   LOCAL_DIR = pth.LocalPath("third_party/speedometer/v3.1")
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return (3, 1)
 
   @classmethod
   @override

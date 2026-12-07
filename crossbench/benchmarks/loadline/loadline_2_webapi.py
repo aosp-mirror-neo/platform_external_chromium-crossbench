@@ -169,10 +169,9 @@ class LoadLine2WebApiBenchmark(LoadLineBenchmark):
   PROBES: ClassVar = (LoadLine2WebApiProbe,)
   DEFAULT_REPETITIONS: ClassVar = 50
 
-  @classmethod
   @override
-  def version(cls) -> VersionParts:
-    return cls.parse_version(VERSION_STRING)
+  def version(self) -> VersionParts:
+    return self.parse_version(VERSION_STRING)
 
   @classmethod
   def _base_dir(cls) -> pth.LocalPath:

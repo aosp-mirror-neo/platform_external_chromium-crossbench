@@ -127,10 +127,9 @@ class LoadLine1Benchmark(LoadLineBenchmark):
   PROBES: ClassVar = (LoadLine1Probe,)
   DEFAULT_REPETITIONS: ClassVar = 100
 
-  @classmethod
   @override
-  def version(cls) -> VersionParts:
-    return cls.parse_version(VERSION_STRING)
+  def version(self) -> VersionParts:
+    return self.parse_version(VERSION_STRING)
 
   @classmethod
   @override

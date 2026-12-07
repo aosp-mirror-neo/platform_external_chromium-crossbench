@@ -48,13 +48,9 @@ class MotionMark132Benchmark(MotionMark1Benchmark):
   """
 
   NAME: ClassVar = "motionmark_1.3.2"
+  _VERSION: ClassVar[VersionParts] = (1, 3, 2)
   DEFAULT_STORY_CLS: ClassVar = MotionMark132Story
   PROBES: ClassVar = (MotionMark132Probe,)
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return (1, 3, 2)
 
   @override
   def validate_url(self, runner: Runner) -> None:

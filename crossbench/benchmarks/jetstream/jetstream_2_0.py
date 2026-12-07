@@ -45,10 +45,6 @@ class JetStream20Benchmark(JetStream2Benchmark):
   """
 
   NAME: ClassVar[str] = "jetstream_2.0"
+  _VERSION: ClassVar[VersionParts] = (2, 0)
   DEFAULT_STORY_CLS: ClassVar = JetStream20Story
   PROBES: ClassVar[ProbeClsTupleT] = (JetStream20Probe,)
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return (2, 0)

@@ -12,6 +12,7 @@ from crossbench.benchmarks.base import (
   RangePatternError,
   RegexFilter,
   TagsFilter,
+  format_version,
 )
 from crossbench.cli.parser import CBArgumentParser
 from crossbench.stories.press_benchmark import (
@@ -19,8 +20,10 @@ from crossbench.stories.press_benchmark import (
   PressBenchmarkStory,
 )
 from tests import test_helper
+from tests.crossbench import mock_helper
 
 if TYPE_CHECKING:
+  from crossbench.benchmarks.base import VersionParts
   from crossbench.runner.run import Run
   from crossbench.types import StoryTagLookupT
 
@@ -361,10 +364,28 @@ class StoryFilterTestCase(unittest.TestCase):
     self.assertFalse(args.separate)
 
 
+class VersionedMockBenchmark(mock_helper.MockBenchmark):
+  @override
+  def version(self) -> VersionParts:
+    return (1, 2, 3)
+
+
 class BenchmarkVersionTestCase(unittest.TestCase):
   def test_default_version(self) -> None:
-    self.assertEqual(Benchmark.version(), ("default",))
-    self.assertEqual(Benchmark.version_str(), "default")
+    benchmark = mock_helper.MockBenchmark([mock_helper.MockStory("story_1")])
+    self.assertEqual(benchmark.version(), ("default",))
+    self.assertEqual(benchmark.version_str(), "default")
+
+  def test_version_override(self) -> None:
+    benchmark = VersionedMockBenchmark([mock_helper.MockStory("story_1")])
+    self.assertEqual(benchmark.version(), (1, 2, 3))
+    self.assertEqual(benchmark.version_str(), "1.2.3")
+
+  def test_format_version(self) -> None:
+    self.assertEqual(format_version((1, 2, 3)), "1.2.3")
+    self.assertEqual(format_version((7,)), "7")
+    self.assertEqual(format_version(("main",)), "main")
+    self.assertEqual(format_version(()), "")
 
   def test_parse_version(self) -> None:
     self.assertEqual(Benchmark.parse_version("1.2.3"), (1, 2, 3))

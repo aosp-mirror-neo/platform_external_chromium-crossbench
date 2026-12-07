@@ -32,7 +32,7 @@ class Banner:
     variants: Sequence[BrowserVariantConfig],
   ) -> None:
     version_str = cls._get_version_info()
-    extra_info = cls.benchmark_banner_info(subcommand)
+    extra_info = cls.benchmark_banner_info(subcommand, benchmark)
     browser_info = cls.browser_banner_info(variants)
 
     if subcommand.cli.args.verbosity < 0:
@@ -44,9 +44,11 @@ class Banner:
     cls.log_variants(variants)
 
   @classmethod
-  def benchmark_banner_info(cls, subcommand: BenchmarkSubcommand) -> str:
+  def benchmark_banner_info(
+    cls, subcommand: BenchmarkSubcommand, benchmark: Benchmark
+  ) -> str:
     benchmark_name = subcommand.benchmark_name()
-    version_str = subcommand.benchmark_version()
+    version_str = subcommand.benchmark_version(benchmark)
     return f"{benchmark_name} {version_str}".strip()
 
   @classmethod

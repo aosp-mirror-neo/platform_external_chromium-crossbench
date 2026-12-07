@@ -216,10 +216,6 @@ class JetStreamMainBenchmark(JetStream3Benchmark):
   """
 
   NAME: ClassVar[str] = "jetstream_main"
+  _VERSION: ClassVar[VersionParts] = ("main",)
   DEFAULT_STORY_CLS: ClassVar = JetStreamMainStory
   PROBES: ClassVar[ProbeClsTupleT] = (JetStreamMainProbe,)
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return ("main",)

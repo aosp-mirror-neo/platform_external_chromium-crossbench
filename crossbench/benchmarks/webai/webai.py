@@ -220,6 +220,7 @@ class WebAIBenchmark(PressBenchmark):
   """
 
   NAME: ClassVar[str] = "webai"
+  _VERSION: ClassVar[VersionParts] = ("main",)
   DEFAULT_STORY_CLS = WebAIStory
   PROBES: ClassVar[tuple[type[WebAIProbe], ...]] = (WebAIProbe,)
   STORY_FILTER_CLS: ClassVar = PressBenchmarkStoryFilter
@@ -233,8 +234,3 @@ class WebAIBenchmark(PressBenchmark):
   @override
   def base_name(cls) -> str:
     return "webai"
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return ("main",)

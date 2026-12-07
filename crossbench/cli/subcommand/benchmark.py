@@ -746,9 +746,9 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
   def benchmark_name(self) -> str:
     return self._benchmark_cls.base_name().title()
 
-  def benchmark_version(self) -> str:
-    version = self._benchmark_cls.version()
-    if version_str := ".".join(map(str, version)):
+  def benchmark_version(self, benchmark: Benchmark) -> str:
+    """Formats the version the given benchmark instance runs, for display."""
+    if version_str := benchmark.version_str():
       if version_str[0].isdigit():
         return f"v{version_str}"
       return version_str

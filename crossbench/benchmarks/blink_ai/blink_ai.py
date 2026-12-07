@@ -488,6 +488,7 @@ class BlinkAIBenchmark(PressBenchmark):
   """
 
   NAME: ClassVar[str] = "blink-ai"
+  _VERSION: ClassVar[VersionParts] = ("main",)
   DEFAULT_STORY_CLS = BlinkAIStory
   PROBES: ClassVar[tuple[type[BlinkAIProbe], ...]] = (BlinkAIProbe,)
   STORY_FILTER_CLS: ClassVar[type[PressBenchmarkStoryFilter]] = (
@@ -503,11 +504,6 @@ class BlinkAIBenchmark(PressBenchmark):
   @override
   def base_name(cls) -> str:
     return "blink-ai"
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return ("main",)
 
   @classmethod
   @override

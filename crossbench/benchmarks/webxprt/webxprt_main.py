@@ -378,6 +378,7 @@ class WebXPRT5Benchmark(PressBenchmark, metaclass=abc.ABCMeta):
   """Benchmark runner for WebXPRT 5"""
 
   NAME: ClassVar[str] = "webxprt5"
+  _VERSION: ClassVar[VersionParts] = (5,)
   DEFAULT_STORY_CLS: ClassVar = WebXPRT5Story
   STORY_FILTER_CLS: ClassVar = WebXPRT5StoryFilter
   PROBES: ClassVar[tuple[type[WebXPRT5Probe], ...]] = (WebXPRT5Probe,)
@@ -396,8 +397,3 @@ class WebXPRT5Benchmark(PressBenchmark, metaclass=abc.ABCMeta):
   @override
   def aliases(cls) -> tuple[str, ...]:
     return ("wx5",)
-
-  @classmethod
-  @override
-  def version(cls) -> VersionParts:
-    return (5,)
