@@ -129,7 +129,9 @@ class ActionRunnerConfigTest(unittest.TestCase):
   def test_instantiate_default_no_virtual_devices(self) -> None:
     setup_devices = self.mock_run.browser_platform.setup_virtual_devices
     config = ActionRunnerConfig()
-    config.instantiate(self.mock_run)
+    action_runner = config.instantiate(self.mock_run)
+    setup_devices.assert_not_called()
+    action_runner.setup()
     setup_devices.assert_called_once_with(())
 
   def test_instantiate_explicit_virtual_devices(self) -> None:
@@ -137,7 +139,9 @@ class ActionRunnerConfigTest(unittest.TestCase):
     ts1 = TouchscreenVirtualDeviceConfig(name="ts1")
     mouse1 = MouseVirtualDeviceConfig(name="mouse1")
     config = ActionRunnerConfig(virtual_devices=(ts1, mouse1))
-    config.instantiate(self.mock_run)
+    action_runner = config.instantiate(self.mock_run)
+    setup_devices.assert_not_called()
+    action_runner.setup()
     setup_devices.assert_called_once_with((ts1, mouse1))
 
 

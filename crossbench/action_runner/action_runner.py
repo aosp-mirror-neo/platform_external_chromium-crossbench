@@ -184,7 +184,12 @@ class ActionRunner:
     self._pending_browser_logins: list[
       tuple[InteractivePage, BaseLoginBlock]
     ] = []
-    self.browser_platform.setup_virtual_devices(virtual_devices)
+    self._virtual_devices: Final[tuple[VirtualDeviceConfig, ...]] = (
+      virtual_devices
+    )
+
+  def setup(self) -> None:
+    self.browser_platform.setup_virtual_devices(self._virtual_devices)
 
   @functools.cached_property
   def _select_element_script(self) -> str:

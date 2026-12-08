@@ -360,7 +360,9 @@ class WebPowerBenchmarkBaseTestCase(BaseWebPowerBenchmarkTestCase):
     with mock.patch.object(
       self.platform, "setup_virtual_devices"
     ) as mock_setup_devices:
-      benchmark.new_action_runner(run)
+      action_runner = benchmark.new_action_runner(run)
+      mock_setup_devices.assert_not_called()
+      action_runner.setup()
       mock_setup_devices.assert_called_once_with(())
 
   def test_custom_action_runner_config(self) -> None:

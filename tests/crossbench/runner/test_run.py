@@ -275,6 +275,21 @@ class RunTestCase(BaseRunGroupTestCase):
       self.assertIn("https://example.com", run.browser.url_list)
       self.assertIn("https://example.org", run.browser.url_list)
 
+  def test_setup_virtual_devices_skipped_on_dry_run(self) -> None:
+    dry_run = self._create_run()
+    with mock.patch.object(
+      self.platform, "setup_virtual_devices"
+    ) as mock_setup_devices:
+      dry_run.setup(is_dry_run=True)
+      mock_setup_devices.assert_not_called()
+
+    real_run = self._create_run()
+    with mock.patch.object(
+      self.platform, "setup_virtual_devices"
+    ) as mock_setup_devices:
+      real_run.setup(is_dry_run=False)
+      mock_setup_devices.assert_called_once_with(())
+
 
 if __name__ == "__main__":
   test_helper.run_pytest(__file__)

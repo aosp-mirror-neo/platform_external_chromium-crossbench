@@ -1117,6 +1117,7 @@ class ActionRunnerInputTestCase(ActionRunnerTestCase):
     self.action_runner = ActionRunner(
       self.mock_run, virtual_devices=(custom_ts,)
     )
+    self.action_runner.setup()
     self.mock_run.action_runner = self.action_runner
 
     swipe_action = SwipeAction.create(

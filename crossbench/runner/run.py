@@ -394,10 +394,10 @@ class Run(ResultOrigin):
     self._state.transition(State.INITIAL, to=State.SETUP)
     self._setup_dirs()
     with change_cwd(self._out_dir), self.exception_info(*self.info_stack):
-      if not is_dry_run and self._should_cooldown(
-        CooldownTiming.BEFORE_BROWSER
-      ):
-        self._run_cooldown()
+      if not is_dry_run:
+        if self._should_cooldown(CooldownTiming.BEFORE_BROWSER):
+          self._run_cooldown()
+        self._action_runner.setup()
       self._probe_context_manager.setup(self.probes, is_dry_run)
     self._log_setup()
 
