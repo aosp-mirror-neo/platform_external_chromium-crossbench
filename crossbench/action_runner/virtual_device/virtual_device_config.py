@@ -56,10 +56,19 @@ class VirtualDeviceConfig(ConfigObject, metaclass=abc.ABCMeta):
     return self.TYPE
 
   @classmethod
+  def default_name(cls) -> str:
+    return f"default_{cls.TYPE}"
+
+  @classmethod
   @override
   def parse_str(cls, value: str) -> Self:
-    del value
-    raise ValueError("VirtualDeviceConfig must be parsed from a dictionary")
+    device_type = VirtualDeviceType.parse(value)
+    target_cls = VIRTUAL_DEVICES[device_type]
+    if not issubclass(target_cls, cls):
+      raise ValueError(
+        f"Expected {cls.__name__} (type '{cls.TYPE}'), but got '{device_type}'"
+      )
+    return target_cls(name=target_cls.default_name())
 
   @classmethod
   @override
@@ -85,7 +94,11 @@ class VirtualDeviceConfig(ConfigObject, metaclass=abc.ABCMeta):
   @functools.cache
   def config_parser(cls) -> ConfigParser[Self]:
     parser = ConfigParser(cls)
-    parser.add_argument("name", type=ObjectParser.non_empty_str, required=True)
+    parser.add_argument(
+      "name",
+      type=ObjectParser.non_empty_str,
+      default=cls.default_name(),
+    )
     return parser
 
   @override

@@ -4,7 +4,7 @@
 
 import dataclasses
 import logging
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Self, override
 
 from crossbench.action_runner.action_runner import ActionRunner
 from crossbench.action_runner.virtual_device.all import (
@@ -19,9 +19,11 @@ from crossbench.action_runner.virtual_device.virtual_device_type import (
   VirtualDeviceType,
 )
 from crossbench.config import ConfigObject, ConfigParser
+from crossbench.parse import ObjectParser
 
 if TYPE_CHECKING:
   from crossbench.runner.run import Run
+  from crossbench.types import JsonDict
 
 __all__ = [
   "ActionRunnerConfig",
@@ -53,6 +55,19 @@ class ActionRunnerConfig(ConfigObject):
       "virtual_devices", type=VirtualDeviceConfig, is_list=True, default=()
     )
     return parser
+
+  @override
+  def validate(self) -> None:
+    super().validate()
+    ObjectParser.unique_sequence(
+      tuple(device.name for device in self.virtual_devices),
+      "virtual_devices",
+    )
+
+  def to_json(self) -> JsonDict:
+    return {
+      "virtual_devices": [device.to_json() for device in self.virtual_devices],
+    }
 
   def instantiate(
     self, run: Run, step_by_step_mode: bool = False

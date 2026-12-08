@@ -25,11 +25,15 @@ DEFAULT_VIRTUAL_DEVICES: Final[
   immutabledict[InputSource, VirtualDeviceConfig]
 ] = immutabledict(
   {
-    InputSource.KEYBOARD: KeyboardVirtualDeviceConfig(name="default_keyboard"),
-    InputSource.TOUCH: TouchscreenVirtualDeviceConfig(
-      name="default_touchscreen"
+    InputSource.KEYBOARD: KeyboardVirtualDeviceConfig(
+      name=KeyboardVirtualDeviceConfig.default_name()
     ),
-    InputSource.MOUSE: MouseVirtualDeviceConfig(name="default_mouse"),
+    InputSource.TOUCH: TouchscreenVirtualDeviceConfig(
+      name=TouchscreenVirtualDeviceConfig.default_name()
+    ),
+    InputSource.MOUSE: MouseVirtualDeviceConfig(
+      name=MouseVirtualDeviceConfig.default_name()
+    ),
   }
 )
 

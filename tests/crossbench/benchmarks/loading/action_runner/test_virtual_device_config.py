@@ -2,10 +2,14 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import argparse
 import unittest
 from typing import Final
 
-from crossbench.action_runner.virtual_device.all import VIRTUAL_DEVICES_TUPLE
+from crossbench.action_runner.virtual_device.all import (
+  DEFAULT_VIRTUAL_DEVICES,
+  VIRTUAL_DEVICES_TUPLE,
+)
 from crossbench.action_runner.virtual_device.keyboard import (
   KeyboardVirtualDeviceConfig,
 )
@@ -271,13 +275,40 @@ class VirtualDeviceConfigTestCase(unittest.TestCase):
         }
       )
 
-  def test_parse_missing_name(self) -> None:
-    with self.assertRaises(ValueError):
-      VirtualDeviceConfig.parse_dict({"type": "keyboard"})
+  def test_parse_dict_default_name(self) -> None:
+    for default_device in DEFAULT_VIRTUAL_DEVICES.values():
+      device_type = str(default_device.device_type)
+      with self.subTest(device_type=device_type):
+        device = VirtualDeviceConfig.parse_dict({"type": device_type})
+        self.assertEqual(device, default_device)
 
-  def test_parse_str_unsupported(self) -> None:
+    custom_mouse = VirtualDeviceConfig.parse_dict(
+      {"type": "mouse", "polling_rate_hz": 1000}
+    )
+    self.assertEqual(
+      custom_mouse,
+      MouseVirtualDeviceConfig(name="default_mouse", polling_rate_hz=1000),
+    )
+
+  def test_parse_str_shorthand(self) -> None:
+    for default_device in DEFAULT_VIRTUAL_DEVICES.values():
+      device_type = str(default_device.device_type)
+      with self.subTest(device_type=device_type):
+        self.assertEqual(VirtualDeviceConfig.parse(device_type), default_device)
+        self.assertEqual(
+          VirtualDeviceConfig.parse_str(device_type), default_device
+        )
+        self.assertEqual(
+          type(default_device).parse_str(device_type), default_device
+        )
+
+  def test_parse_str_invalid(self) -> None:
+    with self.assertRaises(argparse.ArgumentTypeError):
+      VirtualDeviceConfig.parse_str("invalid_type")
+    with self.assertRaises(argparse.ArgumentTypeError):
+      VirtualDeviceConfig.parse_str("")
     with self.assertRaises(ValueError):
-      VirtualDeviceConfig.parse_str("keyboard")
+      MouseVirtualDeviceConfig.parse_str("keyboard")
 
 
 if __name__ == "__main__":

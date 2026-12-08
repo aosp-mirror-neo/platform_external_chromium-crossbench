@@ -2,6 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import argparse
 import logging
 import unittest
 from typing import Any
@@ -91,6 +92,39 @@ class ActionRunnerConfigTest(unittest.TestCase):
       action_runner_config.virtual_devices[2],
       MouseVirtualDeviceConfig(name="mouse1", width=1920, height=1080),
     )
+
+  def test_parse_virtual_devices_shorthand(self) -> None:
+    action_runner_config = ActionRunnerConfig.parse(
+      '{virtual_devices: ["keyboard", "touchscreen", '
+      '{type: "mouse", polling_rate_hz: 1000}]}'
+    )
+    self.assertEqual(
+      action_runner_config.virtual_devices,
+      (
+        DEFAULT_VIRTUAL_DEVICES[InputSource.KEYBOARD],
+        DEFAULT_VIRTUAL_DEVICES[InputSource.TOUCH],
+        MouseVirtualDeviceConfig(name="default_mouse", polling_rate_hz=1000),
+      ),
+    )
+    self.assertEqual(
+      ActionRunnerConfig.parse_dict(dict(action_runner_config.to_json())),
+      action_runner_config,
+    )
+
+  def test_parse_duplicate_virtual_device_names_raises(self) -> None:
+    with self.assertRaises(argparse.ArgumentTypeError):
+      ActionRunnerConfig.parse(
+        '{virtual_devices: ["touchscreen", "touchscreen"]}'
+      )
+    with self.assertRaises(argparse.ArgumentTypeError):
+      ActionRunnerConfig.parse_dict(
+        {
+          "virtual_devices": [
+            "mouse",
+            {"type": "mouse", "name": "default_mouse", "polling_rate_hz": 500},
+          ]
+        }
+      )
 
   def test_instantiate_default_no_virtual_devices(self) -> None:
     setup_devices = self.mock_run.browser_platform.setup_virtual_devices
