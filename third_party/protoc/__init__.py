@@ -18,7 +18,7 @@ with protoc_in_sys_path():
   )
   from protos.perfetto.config import trace_config_pb2
   from protos.perfetto.config.chrome import scenario_config_pb2
-  from protos.perfetto.trace_summary import file_pb2
+  from protos.perfetto.trace_summary import file_pb2, v2_metric_pb2
 
 __all__ = (
   "activitymanagerservice_pb2",
@@ -29,5 +29,6 @@ __all__ = (
   "trace_config_pb2",
   "tracing_service_state_pb2",
   "track_event_descriptor_pb2",
+  "v2_metric_pb2",
   "windowmanagerservice_pb2",
 )
