@@ -195,6 +195,7 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
         story.scroll_count, WebPowerScrollStory.DEFAULT_SCROLL_COUNT
       )
       self.assertEqual(story.input_rate, WebPowerScrollStory.DEFAULT_INPUT_RATE)
+      self.assertFalse(story.fling)
       self.assertEqual(
         story.stabilization_time, story.site_config.default_stabilization_time
       )
@@ -270,6 +271,7 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
       "--stabilization-time=5s",
       "--scrolls=12",
       "--input-rate=120",
+      "--fling",
       "--page-loads=15",
       "--interval=4s",
       "--stats",
@@ -292,6 +294,7 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
     self.assertIsInstance(stories[1], WebPowerScrollStory)
     self.assertEqual(stories[1].scroll_count, 12)
     self.assertEqual(stories[1].input_rate, 120)
+    self.assertTrue(stories[1].fling)
     self.assertEqual(stories[1].stabilization_time, dt.timedelta(seconds=5))
 
     # 3. WebPowerPageLoadStory

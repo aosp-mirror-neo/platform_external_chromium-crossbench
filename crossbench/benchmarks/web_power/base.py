@@ -211,6 +211,9 @@ class WebPowerStory(Story):
   def story_name(self) -> str:
     return self.story_name_cls()
 
+  def validate_ios_support(self) -> None:
+    """Raises ValueError if this story configuration is unsupported on iOS."""
+
   @override
   def setup(self, run: Run) -> None:
     with run.actions("Show URL", verbose=True) as actions:
@@ -478,13 +481,9 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
     super().setup(runner)
     self._validate_build_types(runner)
     if any(b.platform.is_ios for b in runner.browsers):
-      wda_flags = [
-        story.REQUIRES_IOS_WDA
-        for story in self.stories
-        if isinstance(story, WebPowerStory)
-      ]
-      if any(wda_flags) and not all(wda_flags):
-        raise ValueError("Cannot mix WDA and non-WDA stories on iOS.")
+      self._validate_ios_stories(
+        [s for s in self.stories if isinstance(s, WebPowerStory)]
+      )
     # TODO: Move JtProbe attachment to WebPowerProbe.get_extra_probes().
     if not runner.has_probe(JtProbe.NAME):
       runner.attach_probe(JtProbe(), matching_browser_only=True)
@@ -670,6 +669,14 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
     return kwargs
 
   @classmethod
+  def _validate_ios_stories(cls, stories: Sequence[WebPowerStory]) -> None:
+    wda_flags = [story.REQUIRES_IOS_WDA for story in stories]
+    if any(wda_flags) and not all(wda_flags):
+      raise ValueError("Cannot mix WDA and non-WDA stories on iOS.")
+    for story in stories:
+      story.validate_ios_support()
+
+  @classmethod
   def _configure_ios_browsers(
     cls, args: argparse.Namespace, stories: Sequence[WebPowerStory]
   ) -> None:
@@ -677,11 +684,9 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
       return
     if not any(b.driver.driver_type.is_ios for b in browsers):
       return
-    wda_flags = [story.REQUIRES_IOS_WDA for story in stories]
-    if not any(wda_flags):
+    cls._validate_ios_stories(stories)
+    if not any(story.REQUIRES_IOS_WDA for story in stories):
       return
-    if not all(wda_flags):
-      raise ValueError("Cannot mix WDA and non-WDA stories on iOS.")
     updated_browsers: list[BrowserConfig] = []
     for b in browsers:
       if b.driver.driver_type == BrowserDriverType.IOS:

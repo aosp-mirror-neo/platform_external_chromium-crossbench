@@ -16,7 +16,7 @@ from crossbench.benchmarks.web_power.base import (
   _value_or,
 )
 from crossbench.benchmarks.web_power.scroll_gen import ScrollSequence
-from crossbench.parse import NumberParser
+from crossbench.parse import NumberParser, ObjectParser
 from crossbench.plt.ios import IOSPlatform
 
 if TYPE_CHECKING:
@@ -45,10 +45,15 @@ class WebPowerScrollStory(WebPowerStory):
   def input_rate(self) -> int:
     return self.sequence.input_rate
 
+  @property
+  def fling(self) -> bool:
+    return self.sequence.fling
+
   def __init__(
     self,
     name_suffix: str,
     site_config: WebPowerSiteConfig,
+    fling: bool,
     scroll_count: int | None = None,
     input_rate: int | None = None,
     stabilization_time: dt.timedelta | None = None,
@@ -56,6 +61,7 @@ class WebPowerScrollStory(WebPowerStory):
     self.sequence: Final[ScrollSequence] = ScrollSequence(
       input_rate=_value_or(input_rate, self.DEFAULT_INPUT_RATE),
       scroll_count=_value_or(scroll_count, self.DEFAULT_SCROLL_COUNT),
+      fling=fling,
     )
     stabilization_time = _value_or(
       stabilization_time, site_config.default_stabilization_time
@@ -72,6 +78,14 @@ class WebPowerScrollStory(WebPowerStory):
 
     self.local_file: pth.LocalPath | None = None
     self.remote_file: pth.AnyPath | None = None
+
+  @override
+  def validate_ios_support(self) -> None:
+    if self.fling:
+      raise ValueError(
+        "--fling is not yet supported on iOS; WebDriverAgent does not "
+        "currently apply easing curves to synthetic swipes."
+      )
 
   @override
   def setup(self, run: Run) -> None:
@@ -209,6 +223,15 @@ class WebPowerScrollBenchmark(WebPowerBenchmarkBase):
       default=None,
       help="Frequency of synthetic scroll touch events in Hz. "
       f"(Default: {story_cls.DEFAULT_INPUT_RATE}Hz)",
+    )
+    parser.add_argument(
+      "--fling",
+      nargs="?",
+      const=True,
+      default=False,
+      type=ObjectParser.bool,
+      help="Follow settled scroll passes with inertial touch fling passes. "
+      "(Default: false)",
     )
     return parser
 
