@@ -32,7 +32,7 @@ from crossbench.pinpoint.config import (
   PinpointBisectJobConfig,
   PinpointTryJobConfig,
 )
-from crossbench.pinpoint.job_config import print_job_config
+from crossbench.pinpoint.job_config import fetch_job_config, print_job_config
 from crossbench.pinpoint.job_info import (
   MIN_POLL_INTERVAL,
   PinpointJobInfo,
@@ -709,13 +709,20 @@ class PinpointBisectSubcommand(PinpointBaseSubcommand):
       "to bisect a performance regression.",
       formatter_class=argparse.RawTextHelpFormatter,
     )
-    parser.add_argument(
+    source_group = parser.add_mutually_exclusive_group()
+    source_group.add_argument(
       "--config",
       help="Bisect job configuration in the JSON/HJSON format. "
       "Accepts a path to a configuration file, or configuration string. "
       "If the same argument is specified in the config and then provided "
       "as a command line argument, the latter overrides the former. "
       "Get more information by running `describe PinpointBisectJobConfig`",
+    )
+    source_group.add_argument(
+      "--from-job",
+      type=parse_job_id,
+      help="Automatically configure a bisection using the benchmark, bot, "
+      "story, and commits from an existing try job.",
     )
     parser.add_argument("--benchmark", help="The benchmark to run.")
     parser.add_argument(
@@ -782,7 +789,7 @@ class PinpointBisectSubcommand(PinpointBaseSubcommand):
     )
     self.add_url_source_argument(parser)
 
-    parser.epilog = """Example:
+    parser.epilog = """Examples:
   pinpoint bisect \\
     --config=config.json \\
     --benchmark=speedometer3.crossbench \\
@@ -798,13 +805,21 @@ class PinpointBisectSubcommand(PinpointBaseSubcommand):
     --js-flags=--flag1,--flag2 \\
     --enable-features=feature1,feature2 \\
     --disable-features=feature5,feature6
+
+  pinpoint bisect \\
+    --from-job=1234567890abcdef \\
+    --chart=score
 """
     return parser
 
   @override
   def subcommand_run(self, args: argparse.Namespace) -> None:
+    from_job = None
+    if job_id := args.from_job:
+      from_job = fetch_job_config(job_id)
     config = PinpointBisectJobConfig.parse_and_override(
       config=args.config,
+      from_job=from_job,
       benchmark=args.benchmark,
       bot=args.bot,
       chart=args.chart,

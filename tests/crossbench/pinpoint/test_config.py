@@ -2,6 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import argparse
 import json
 from typing import TYPE_CHECKING, Final
 from unittest import mock
@@ -839,6 +840,63 @@ class PinpointTryJobConfigTest(MockHttpRequestsMixin):
     with self.assertRaises(ValueError):
       PinpointTryJobConfig.from_response_dict(self.response_dict)
 
+  def test_parser_raw_config_with_chart(self) -> None:
+    arguments = self.response_dict["arguments"]
+    self.assertIsInstance(arguments, dict)
+    arguments["chart"] = "Score"
+    config = PinpointTryJobConfig.from_response_dict(self.response_dict)
+    self.assertEqual(config.chart, "Score")
+    self.assertEqual(config.to_request_dict()["chart"], "Score")
+    # pyrefly: ignore[bad-argument-type]
+    self.assertEqual(config.parse_and_override(config.to_dict()), config)
+
+  def test_parse_chart(self) -> None:
+    config = PinpointTryJobConfig.parse(
+      json.dumps(
+        {
+          "benchmark": "speedometer3",
+          "bot": "win-11-perf",
+          "chart": "Score",
+        }
+      )
+    )
+    self.assertEqual(config.chart, "Score")
+
+    overridden = PinpointTryJobConfig.parse_and_override(
+      config=json.dumps(
+        {
+          "benchmark": "speedometer3",
+          "bot": "win-11-perf",
+          "chart": "Score",
+          "story": "Speedometer3",
+        }
+      ),
+      repeat=10,
+    )
+    self.assertEqual(overridden.chart, "Score")
+    self.assertEqual(overridden.to_request_dict()["chart"], "Score")
+
+    default_config = PinpointTryJobConfig.parse(
+      json.dumps(
+        {
+          "benchmark": "speedometer3",
+          "bot": "win-11-perf",
+        }
+      )
+    )
+    self.assertIsNone(default_config.chart)
+
+    with self.assertRaises(argparse.ArgumentTypeError):
+      PinpointTryJobConfig.parse(
+        json.dumps(
+          {
+            "benchmark": "speedometer3",
+            "bot": "win-11-perf",
+            "chart": "",
+          }
+        )
+      )
+
   def test_no_extra_browser_args_for_crossbench(self):
     config = PinpointTryJobConfig.parse_and_override(
       benchmark="speedometer3.0.crossbench",
@@ -903,6 +961,34 @@ class PinpointBisectJobConfigTest(MockHttpRequestsMixin):
     self.mock_show_warnings = self.enterContext(
       mock.patch("crossbench.pinpoint.config.show_warnings")
     )
+    self.try_job_response_dict: JsonDict = {
+      "comparison_mode": "try",
+      "job_id": "1234567890",
+      "arguments": {
+        "comparison_mode": "try",
+        "target": "performance_test_suite",
+        "base_git_hash": "abcdef00",
+        "end_git_hash": "1234abcd",
+        "initial_attempt_count": "20",
+        "configuration": "test_bot",
+        "benchmark": "test_benchmark",
+        "story": "test_story",
+        "story_tags": "tag1,tag2",
+        "chart": "",
+        "extra_test_args": "",
+        "commit": "on,on",
+        "base_patch": "",
+        "experiment_patch": "",
+        "base_extra_args": '--extra-browser-args="--js-flags=--base-flag"',
+        "experiment_extra_args": (
+          '--extra-browser-args="--js-flags=--base-flag"'
+        ),
+        "project": "",
+        "bug_id": 12345,
+        "batch_id": "",
+      },
+      "name": "Try job on test_bot/test_benchmark",
+    }
 
   def test_parse_minimal_config(self):
     config = PinpointBisectJobConfig.parse_and_override(
@@ -912,6 +998,9 @@ class PinpointBisectJobConfigTest(MockHttpRequestsMixin):
           "bot": "test_bot",
           "story": "test_story",
           "chart": "test_chart",
+          "start": {
+            "commit": "abcdef00",
+          },
         }
       )
     )
@@ -922,9 +1011,23 @@ class PinpointBisectJobConfigTest(MockHttpRequestsMixin):
         bot="test_bot",
         story="test_story",
         chart="test_chart",
-        start=BisectStartVariantConfig(commit=_TEST_RECENT_COMMIT),
+        start=BisectStartVariantConfig(commit="abcdef00"),
         end=BisectEndVariantConfig(commit=_TEST_RECENT_COMMIT),
       ),
+    )
+    with self.assertRaises(ValueError) as cm:
+      PinpointBisectJobConfig.parse_and_override(
+        config=json.dumps(
+          {
+            "benchmark": "test_benchmark",
+            "bot": "test_bot",
+            "story": "test_story",
+            "chart": "test_chart",
+          }
+        )
+      )
+    self.assertIn(
+      "Start commit and end commit cannot be identical", str(cm.exception)
     )
 
   def test_parse_all_fields(self):
@@ -1017,6 +1120,262 @@ class PinpointBisectJobConfigTest(MockHttpRequestsMixin):
       config.to_request_dict()["extra_test_args"],
       '--extra-browser-args="--no-sandbox"',
     )
+
+  def test_from_try_job_config(self) -> None:
+    shared_flags = FlagsConfig.parse("--js-flags=--base-flag")
+    try_job = PinpointTryJobConfig(
+      benchmark="test_benchmark",
+      bot="test_bot",
+      story="test_story",
+      story_tags="tag1,tag2",
+      repeat=20,
+      bug=12345,
+      base=VariantConfig(
+        commit="abcdef00",
+        flags=shared_flags,
+      ),
+      experiment=VariantConfig(
+        commit="1234abcd",
+        flags=shared_flags,
+      ),
+    )
+    bisect_job = PinpointBisectJobConfig.from_try_job_config(try_job)
+    self.assertEqual(bisect_job.start.flags, shared_flags)
+    self.assertEqual(bisect_job.end.flags, FlagsConfig())
+    self.assertEqual(
+      bisect_job,
+      PinpointBisectJobConfig(
+        benchmark="test_benchmark",
+        bot="test_bot",
+        story="test_story",
+        story_tags="tag1,tag2",
+        repeat=20,
+        bug=12345,
+        start=BisectStartVariantConfig(
+          commit="abcdef00",
+          flags=shared_flags,
+        ),
+        end=BisectEndVariantConfig(commit="1234abcd"),
+      ),
+    )
+
+  def test_from_try_job_dict(self) -> None:
+    bisect_job = PinpointBisectJobConfig.from_try_job_dict(
+      self.try_job_response_dict
+    )
+    self.assertEqual(
+      bisect_job,
+      PinpointBisectJobConfig(
+        benchmark="test_benchmark",
+        bot="test_bot",
+        story="test_story",
+        story_tags="tag1,tag2",
+        repeat=20,
+        bug=12345,
+        start=BisectStartVariantConfig(
+          commit="abcdef00",
+          flags=FlagsConfig.parse("--js-flags=--base-flag"),
+        ),
+        end=BisectEndVariantConfig(commit="1234abcd"),
+      ),
+    )
+
+  def test_from_try_job_dict_invalid_mode(self) -> None:
+    invalid_dict: JsonDict = dict(self.try_job_response_dict)
+    invalid_dict["comparison_mode"] = "performance"
+    with self.assertRaises(ValueError):
+      PinpointBisectJobConfig.from_try_job_dict(invalid_dict)
+
+  def test_from_try_job(self) -> None:
+    bisect_job = PinpointBisectJobConfig.from_try_job(
+      self.try_job_response_dict
+    )
+    self.assertEqual(bisect_job.benchmark, "test_benchmark")
+    self.assertEqual(bisect_job.start.commit, "abcdef00")
+    self.assertEqual(bisect_job.end.commit, "1234abcd")
+
+    try_job = PinpointTryJobConfig(
+      benchmark="test_benchmark",
+      bot="test_bot",
+      chart="inherited_chart",
+      story="test_story",
+      repeat=20,
+      bug=12345,
+      base=VariantConfig(commit="abcdef00"),
+      experiment=VariantConfig(commit="1234abcd"),
+    )
+    bisect_from_config = PinpointBisectJobConfig.from_try_job(try_job)
+    self.assertEqual(bisect_from_config.benchmark, "test_benchmark")
+    self.assertEqual(bisect_from_config.chart, "inherited_chart")
+
+  def test_from_try_job_with_chart(self) -> None:
+    arguments = self.try_job_response_dict["arguments"]
+    self.assertIsInstance(arguments, dict)
+    arguments["chart"] = "inherited_chart"
+    bisect_job = PinpointBisectJobConfig.from_try_job(
+      self.try_job_response_dict
+    )
+    self.assertEqual(bisect_job.chart, "inherited_chart")
+
+  def test_parse_and_override_from_job_inherited_chart(self) -> None:
+    arguments = self.try_job_response_dict["arguments"]
+    self.assertIsInstance(arguments, dict)
+    arguments["chart"] = "inherited_chart"
+    config = PinpointBisectJobConfig.parse_and_override(
+      from_job=self.try_job_response_dict
+    )
+    self.assertEqual(config.chart, "inherited_chart")
+
+  def test_parse_and_override_from_job(self) -> None:
+    config = PinpointBisectJobConfig.parse_and_override(
+      from_job=self.try_job_response_dict,
+      chart="test_chart",
+    )
+    self.assertEqual(
+      config,
+      PinpointBisectJobConfig(
+        benchmark="test_benchmark",
+        bot="test_bot",
+        story="test_story",
+        story_tags="tag1,tag2",
+        chart="test_chart",
+        repeat=20,
+        bug=12345,
+        start=BisectStartVariantConfig(
+          commit="abcdef00",
+          flags=FlagsConfig.parse("--js-flags=--base-flag"),
+        ),
+        end=BisectEndVariantConfig(commit="1234abcd"),
+      ),
+    )
+
+  def test_parse_and_override_from_job_missing_chart(self) -> None:
+    with self.assertRaises(ValueError) as cm:
+      PinpointBisectJobConfig.parse_and_override(
+        from_job=self.try_job_response_dict
+      )
+    self.assertIn("Chart is required", str(cm.exception))
+
+  def test_parse_and_override_from_job_override_fields(self) -> None:
+    config = PinpointBisectJobConfig.parse_and_override(
+      from_job=self.try_job_response_dict,
+      chart="test_chart",
+      bot="custom_bot",
+      story="custom_story",
+      start_commit="11112222",
+      end_commit="33334444",
+      repeat=50,
+      bug=99999,
+    )
+    self.assertEqual(config.bot, "custom_bot")
+    self.assertEqual(config.story, "custom_story")
+    self.assertEqual(config.start.commit, "11112222")
+    self.assertEqual(config.end.commit, "33334444")
+    self.assertEqual(config.repeat, 50)
+    self.assertEqual(config.bug, 99999)
+    self.assertEqual(config.chart, "test_chart")
+    self.assertEqual(config.benchmark, "test_benchmark")
+
+  def test_parse_and_override_both_config_and_from_job(self) -> None:
+    with self.assertRaises(ValueError) as cm:
+      PinpointBisectJobConfig.parse_and_override(
+        config="{}",
+        from_job=self.try_job_response_dict,
+        chart="test_chart",
+      )
+    self.assertIn("Cannot specify both", str(cm.exception))
+
+  def test_parse_and_override_from_job_identical_commits_raises(self) -> None:
+    arguments = self.try_job_response_dict["arguments"]
+    self.assertIsInstance(arguments, dict)
+    arguments["end_git_hash"] = "abcdef00"
+    with self.assertRaises(ValueError) as cm:
+      PinpointBisectJobConfig.parse_and_override(
+        from_job=self.try_job_response_dict,
+        chart="test_chart",
+      )
+    self.assertIn(
+      "Start commit and end commit cannot be identical", str(cm.exception)
+    )
+
+  def test_from_try_job_config_identical_commits_raises(self) -> None:
+    try_job = PinpointTryJobConfig(
+      benchmark="test_benchmark",
+      bot="test_bot",
+      chart="test_chart",
+      story="test_story",
+      base=VariantConfig(commit="abcdef00"),
+      experiment=VariantConfig(commit="abcdef00"),
+    )
+    with self.assertRaises(ValueError) as cm:
+      PinpointBisectJobConfig.from_try_job_config(try_job)
+    self.assertIn(
+      "Start commit and end commit cannot be identical", str(cm.exception)
+    )
+
+  def test_from_try_job_config_base_patch_raises(self) -> None:
+    try_job = PinpointTryJobConfig(
+      benchmark="test_benchmark",
+      bot="test_bot",
+      chart="test_chart",
+      story="test_story",
+      base=VariantConfig(commit="abcdef00", patch=_TEST_PATCH),
+      experiment=VariantConfig(commit="1234abcd"),
+    )
+    with self.assertRaises(ValueError) as cm:
+      PinpointBisectJobConfig.from_try_job_config(try_job)
+    self.assertIn("Patch is not supported for start variant", str(cm.exception))
+
+  def test_from_try_job_config_experiment_patch_raises(self) -> None:
+    try_job = PinpointTryJobConfig(
+      benchmark="test_benchmark",
+      bot="test_bot",
+      chart="test_chart",
+      story="test_story",
+      base=VariantConfig(commit="abcdef00"),
+      experiment=VariantConfig(commit="1234abcd", patch=_TEST_PATCH),
+    )
+    with self.assertRaises(ValueError) as cm:
+      PinpointBisectJobConfig.from_try_job_config(try_job)
+    self.assertIn("Patch is not supported for end variant", str(cm.exception))
+
+  def test_from_try_job_config_mismatched_flags_raises(self) -> None:
+    base_flags = FlagsConfig.parse("--js-flags=--base-flag")
+    exp_flags = FlagsConfig.parse("--js-flags=--exp-flag")
+    cases = (
+      ("base_only", base_flags, FlagsConfig()),
+      ("experiment_only", FlagsConfig(), exp_flags),
+      ("differing", base_flags, exp_flags),
+    )
+    for name, base, experiment in cases:
+      with self.subTest(case=name):
+        try_job = PinpointTryJobConfig(
+          benchmark="test_benchmark",
+          bot="test_bot",
+          chart="test_chart",
+          story="test_story",
+          base=VariantConfig(commit="abcdef00", flags=base),
+          experiment=VariantConfig(commit="1234abcd", flags=experiment),
+        )
+        with self.assertRaises(ValueError) as cm:
+          PinpointBisectJobConfig.from_try_job_config(try_job)
+        self.assertIn("Base and experiment flags must match", str(cm.exception))
+
+  def test_from_try_job_dict_mismatched_flags_raises(self) -> None:
+    arguments = self.try_job_response_dict["arguments"]
+    self.assertIsInstance(arguments, dict)
+    arguments["experiment_extra_args"] = ""
+    with self.assertRaises(ValueError) as cm:
+      PinpointBisectJobConfig.parse_and_override(
+        from_job=self.try_job_response_dict,
+        chart="test_chart",
+      )
+    self.assertIn("Base and experiment flags must match", str(cm.exception))
+
+  def test_from_try_job_invalid_type(self) -> None:
+    with self.assertRaises(TypeError):
+      # pyrefly: ignore[bad-argument-type]
+      PinpointBisectJobConfig.from_try_job(12345)
 
 
 if __name__ == "__main__":

@@ -300,6 +300,7 @@ class PinpointSubcommandTest(unittest.TestCase):
     )
     mock_parse_and_override.assert_called_once_with(
       config="{benchmark: 'speedometer3', bot: 'linux-r350-perf'}",
+      from_job=None,
       benchmark="speedometer3",
       bot="linux-r350-perf",
       chart="my_chart",
@@ -333,6 +334,98 @@ class PinpointSubcommandTest(unittest.TestCase):
     self.assertEqual(
       mock_parse_and_override.call_args.kwargs["flags"], "--bisect-flag"
     )
+
+  @mock.patch("crossbench.cli.subcommand.pinpoint.bisect_job")
+  @mock.patch("crossbench.cli.subcommand.pinpoint.fetch_job_config")
+  @mock.patch(
+    "crossbench.pinpoint.config.PinpointBisectJobConfig.parse_and_override"
+  )
+  def test_pinpoint_bisect_from_job(
+    self,
+    mock_parse_and_override: mock.MagicMock,
+    mock_fetch_job_config: mock.MagicMock,
+    mock_bisect_job: mock.MagicMock,
+  ) -> None:
+    test_config = PinpointBisectJobConfig(
+      benchmark="speedometer3",
+      bot="linux-r350-perf",
+      chart="my_chart",
+      story="default",
+      start=BisectStartVariantConfig(commit="HEAD"),
+      end=BisectEndVariantConfig(commit="recent"),
+    )
+    job_dict = {"comparison_mode": "try"}
+    mock_fetch_job_config.return_value = job_dict
+    mock_parse_and_override.return_value = test_config
+    self.cli.run(
+      [
+        "pinpoint",
+        "bisect",
+        "--from-job=1234567890abcdef",
+        "--chart=my_chart",
+      ]
+    )
+    mock_fetch_job_config.assert_called_once_with("1234567890abcdef")
+    mock_parse_and_override.assert_called_once_with(
+      config=None,
+      from_job=job_dict,
+      benchmark=None,
+      bot=None,
+      chart="my_chart",
+      story=None,
+      story_tags=None,
+      repeat=None,
+      bug=None,
+      start_commit=None,
+      end_commit=None,
+      flags=None,
+      js_flags=None,
+      enable_features=None,
+      disable_features=None,
+      enable_blink_features=None,
+      disable_blink_features=None,
+    )
+    mock_bisect_job.assert_called_with(test_config, url_source=UrlSource.VIPERF)
+
+  @mock.patch("crossbench.cli.subcommand.pinpoint.bisect_job")
+  @mock.patch("crossbench.cli.subcommand.pinpoint.fetch_job_config")
+  @mock.patch(
+    "crossbench.pinpoint.config.PinpointBisectJobConfig.parse_and_override"
+  )
+  def test_pinpoint_bisect_from_job_url(
+    self,
+    mock_parse_and_override: mock.MagicMock,
+    mock_fetch_job_config: mock.MagicMock,
+    _mock_bisect_job: mock.MagicMock,
+  ) -> None:
+    mock_fetch_job_config.return_value = {"comparison_mode": "try"}
+    self.cli.run(
+      [
+        "pinpoint",
+        "bisect",
+        "--from-job="
+        "https://pinpoint-dot-chromeperf.appspot.com/job/1234567890abcdef",
+        "--chart=my_chart",
+      ]
+    )
+    mock_fetch_job_config.assert_called_once_with("1234567890abcdef")
+    self.assertEqual(
+      mock_parse_and_override.call_args.kwargs["from_job"],
+      mock_fetch_job_config.return_value,
+    )
+
+  def test_pinpoint_bisect_mutually_exclusive_config_and_from_job(self) -> None:
+    with self.assertRaises(SystemExit) as cm:
+      self.cli.run(
+        [
+          "pinpoint",
+          "bisect",
+          "--config=config.json",
+          "--from-job=1234567890abcdef",
+          "--chart=my_chart",
+        ]
+      )
+    self.assertEqual(cm.exception.code, 2)
 
   @mock.patch("crossbench.cli.subcommand.pinpoint.start_job")
   @mock.patch(

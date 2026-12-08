@@ -261,6 +261,7 @@ class PinpointJobConfigMixin:
 class PinpointTryJobConfig(PinpointJobConfigMixin, ConfigObject):
   """Representation of a Pinpoint "try job" configuration."""
 
+  chart: str | None = None
   story_tags: str | None = None
   base: VariantConfig = dataclasses.field(default_factory=VariantConfig)
   experiment: VariantConfig = dataclasses.field(default_factory=VariantConfig)
@@ -273,6 +274,7 @@ class PinpointTryJobConfig(PinpointJobConfigMixin, ConfigObject):
     cls,
     benchmark: str,
     bot: str,
+    chart: str | None = None,
     story: str | None = None,
     story_tags: str | None = None,
     base: VariantConfig | None = None,
@@ -287,6 +289,7 @@ class PinpointTryJobConfig(PinpointJobConfigMixin, ConfigObject):
     return cls(
       benchmark=benchmark,
       bot=bot,
+      chart=chart,
       story=story,
       story_tags=story_tags,
       base=base,
@@ -308,6 +311,13 @@ class PinpointTryJobConfig(PinpointJobConfigMixin, ConfigObject):
       "bot",
       type=str,
       help="The bot configuration to run on (e.g., 'linux-perf')",
+    )
+    parser.add_argument(
+      "chart",
+      type=ObjectParser.non_empty_str,
+      help="Optional benchmark metric (histogram/measurement name) to "
+      "track or bisect on (e.g., 'Score', 'Total', 'firstContentfulPaint', "
+      "or 'memory:chrome:...').",
     )
     parser.add_argument(
       "story",
@@ -433,6 +443,7 @@ class PinpointTryJobConfig(PinpointJobConfigMixin, ConfigObject):
     return cls(
       benchmark=resolved_benchmark,
       bot=resolved_bot,
+      chart=parsed.chart,
       story=resolved_story,
       story_tags=resolved_story_tags,
       base=base,
@@ -442,7 +453,7 @@ class PinpointTryJobConfig(PinpointJobConfigMixin, ConfigObject):
     )
 
   def to_request_dict(self) -> JsonDict:
-    return {
+    result: JsonDict = {
       "comparison_mode": "try",
       "benchmark": self.benchmark,
       "configuration": self.bot,
@@ -462,6 +473,9 @@ class PinpointTryJobConfig(PinpointJobConfigMixin, ConfigObject):
       ),
       "tags": '{"origin": "pinpoint_cli"}',
     }
+    if self.chart:
+      result["chart"] = self.chart
+    return result
 
   @classmethod
   def from_response_dict(cls, raw_dict: JsonDict) -> Self:
@@ -481,6 +495,7 @@ class PinpointTryJobConfig(PinpointJobConfigMixin, ConfigObject):
       bot=ObjectParser.non_empty_str(
         arguments["configuration"], "configuration"
       ),
+      chart=ObjectParser.optional_str(arguments.get("chart"), "chart"),
       story=ObjectParser.optional_str(arguments.get("story"), "story"),
       story_tags=ObjectParser.optional_str(
         arguments.get("story_tags"), "story_tags"
@@ -632,6 +647,7 @@ class PinpointBisectJobConfig(PinpointJobConfigMixin, ConfigObject):
   def parse_and_override(
     cls,
     config: str | None = None,
+    from_job: JsonDict | PinpointTryJobConfig | None = None,
     benchmark: str | None = None,
     bot: str | None = None,
     chart: str | None = None,
@@ -650,8 +666,12 @@ class PinpointBisectJobConfig(PinpointJobConfigMixin, ConfigObject):
   ) -> Self:
     """Create a new valid PinpointBisectJobConfig instance for new jobs."""
     with annotate("Parsing job configuration"):
+      if config and from_job is not None:
+        raise ValueError("Cannot specify both 'config' and 'from_job'.")
       if config:
         parsed = super().parse(config)
+      elif from_job is not None:
+        parsed = cls.from_try_job(from_job)
       else:
         parsed = cls(benchmark="", bot="")
 
@@ -681,6 +701,10 @@ class PinpointBisectJobConfig(PinpointJobConfigMixin, ConfigObject):
       start = parsed.start.override_commit(start_commit, bot=resolved_bot)
       end = parsed.end.override_commit(end_commit, bot=resolved_bot)
 
+      if start.commit == end.commit:
+        raise ValueError(
+          f"Start commit and end commit cannot be identical: {start.commit}"
+        )
       start = start.override_flags(
         flags=flags,
         js_flags=js_flags,
@@ -769,6 +793,58 @@ class PinpointBisectJobConfig(PinpointJobConfigMixin, ConfigObject):
         )
       ),
     )
+
+  @classmethod
+  def from_try_job_config(cls, try_job: PinpointTryJobConfig) -> Self:
+    if try_job.base.flags != try_job.experiment.flags:
+      raise ValueError(
+        "Base and experiment flags must match when converting a try job to a "
+        "bisect job."
+      )
+    start = BisectStartVariantConfig(
+      commit=try_job.base.commit,
+      patch=try_job.base.patch,
+      flags=try_job.base.flags,
+    )
+    end = BisectEndVariantConfig(
+      commit=try_job.experiment.commit,
+      patch=try_job.experiment.patch,
+    )
+    start.validate()
+    end.validate()
+    if start.commit == end.commit:
+      raise ValueError(
+        f"Start commit and end commit cannot be identical: {start.commit}"
+      )
+    return cls(
+      benchmark=try_job.benchmark,
+      bot=try_job.bot,
+      chart=try_job.chart,
+      story=try_job.story,
+      story_tags=try_job.story_tags,
+      repeat=try_job.repeat,
+      bug=try_job.bug,
+      start=start,
+      end=end,
+    )
+
+  @classmethod
+  def from_try_job_dict(cls, raw_dict: JsonDict) -> Self:
+    try_job = PinpointTryJobConfig.from_response_dict(raw_dict)
+    return cls.from_try_job_config(try_job)
+
+  @classmethod
+  def from_try_job(
+    cls,
+    job: JsonDict | PinpointTryJobConfig,
+  ) -> Self:
+    match job:
+      case PinpointTryJobConfig():
+        return cls.from_try_job_config(job)
+      case dict():
+        return cls.from_try_job_dict(job)
+      case _:
+        raise TypeError(f"Unsupported try job type: {type(job).__name__}")
 
   def to_dict(self) -> JsonDict:
     result = dataclasses.asdict(self)
