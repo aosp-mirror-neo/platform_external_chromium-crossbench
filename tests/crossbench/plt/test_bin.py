@@ -22,6 +22,7 @@ from crossbench.plt.bin import (
   ChromeBuildPath,
   ChromeOSBinary,
   ChromePath,
+  CrossbenchPath,
   EnvVarPath,
   LinuxBinary,
   MacOsBinary,
@@ -427,6 +428,12 @@ class BinariesTestCase(CrossbenchFakeFsTestCase):
     self.fs.create_file(opt_jar, st_size=100)
     self.assertEqual(Binaries.BUNDLETOOL.resolve(linux_plt), opt_jar)
 
+    crossbench_jar: pth.LocalPath = (
+      pth.ROOT_DIR / "third_party/android_build_tools/bundletool/bundletool.jar"
+    )
+    self.fs.create_file(crossbench_jar, st_size=100)
+    self.assertEqual(Binaries.BUNDLETOOL.resolve(linux_plt), crossbench_jar)
+
     src_checkout = linux_plt.home() / "src/chromium/src"
     self.setup_chromium_checkout(src_checkout)
     checkout_jar = (
@@ -451,6 +458,7 @@ class BinariesTestCase(CrossbenchFakeFsTestCase):
     macos_plt.environ.pop("BUNDLETOOL_JAR", None)
     macos_plt.environ.pop("CHROMIUM_SRC", None)
     linux_plt.rm(src_checkout, dir=True)
+    linux_plt.rm(crossbench_jar)
     _find_chromium_checkout.cache_clear()
     self.assertEqual(Binaries.BUNDLETOOL.resolve(macos_plt), opt_jar)
     homebrew_bin = macos_plt.local_path("/opt/homebrew/bin/bundletool")
@@ -463,6 +471,28 @@ class BinariesTestCase(CrossbenchFakeFsTestCase):
     self.fs.create_file(win_plt.local_path(win_jar), st_size=100)
     win_plt.environ["BUNDLETOOL_JAR"] = str(win_jar)
     self.assertEqual(Binaries.BUNDLETOOL.resolve(win_plt), win_jar)
+
+  def test_crossbench_path(self) -> None:
+    linux_plt: LinuxMockPlatform = LinuxMockPlatform()
+    lookup: CrossbenchPath = CrossbenchPath("third_party/custom/tool.jar")
+    self.assertEqual(lookup.path, pth.LocalPath("third_party/custom/tool.jar"))
+    self.assertIsNone(lookup.resolve(linux_plt))
+
+    tool_path: pth.LocalPath = pth.ROOT_DIR / "third_party/custom/tool.jar"
+    self.fs.create_file(tool_path, st_size=100)
+    self.assertEqual(lookup.resolve(linux_plt), tool_path)
+
+    remote_plt: ChromeOsSshMockPlatform = ChromeOsSshMockPlatform(
+      host_platform=linux_plt,
+      host="dut",
+      port=0,
+      ssh_port=22,
+      ssh_user="root",
+    )
+    self.assertIsNone(lookup.resolve(remote_plt))
+
+    with self.assertRaises(AssertionError):
+      CrossbenchPath("")
 
   def test_java_paths(self) -> None:
     linux_plt = LinuxMockPlatform()

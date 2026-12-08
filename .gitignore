@@ -7,6 +7,7 @@ __pycache__
 dist
 results
 .DS_Store
+third_party/android_build_tools/bundletool
 third_party/node
 cache
 pytest.out.txt

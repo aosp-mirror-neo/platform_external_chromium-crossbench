@@ -131,6 +131,30 @@ def _find_chromium_checkout(platform: Platform) -> pth.AnyPath | None:
   return ChromiumCheckoutFinder(platform).path
 
 
+class CrossbenchPath(BinaryPath):
+  """Lookup a binary relative to the Crossbench repository root."""
+
+  def __init__(self, relative_path: pth.AnyPathLike) -> None:
+    self.relative_path: Final[pth.LocalPath] = pth.LocalPath(relative_path)
+    assert self.relative_path.parts, (
+      "CrossbenchPath requires a non-empty relative_path"
+    )
+
+  @property
+  @override
+  def path(self) -> pth.LocalPath:
+    return self.relative_path
+
+  @override
+  def resolve(self, platform: Platform) -> pth.LocalPath | None:
+    if not platform.is_local:
+      return None
+    candidate: pth.LocalPath = pth.ROOT_DIR / self.relative_path
+    if platform.exists(candidate):
+      return candidate
+    return None
+
+
 class ChromePath(BinaryPath):
   def __init__(self, relative_path: pth.AnyPathLike):
     # Enforce standard AnyPath wrapping
@@ -520,6 +544,9 @@ class Binaries:
       ChromePath(
         "third_party/android_build_tools/bundletool/cipd/bundletool.jar"
       ),
+      CrossbenchPath(
+        "third_party/android_build_tools/bundletool/bundletool.jar"
+      ),
       "bundletool",
       pth.AnyPath("/opt/homebrew/bin/bundletool"),
       pth.AnyPath("/usr/local/bin/bundletool"),
@@ -530,6 +557,9 @@ class Binaries:
       ChromePath(
         "third_party/android_build_tools/bundletool/cipd/bundletool.jar"
       ),
+      CrossbenchPath(
+        "third_party/android_build_tools/bundletool/bundletool.jar"
+      ),
       "bundletool",
       pth.AnyPath("/opt/bundletool/bundletool.jar"),
     ),
@@ -537,6 +567,9 @@ class Binaries:
       EnvVarPath("BUNDLETOOL_JAR"),
       ChromePath(
         "third_party/android_build_tools/bundletool/cipd/bundletool.jar"
+      ),
+      CrossbenchPath(
+        "third_party/android_build_tools/bundletool/bundletool.jar"
       ),
       "bundletool.bat",
       "bundletool.exe",

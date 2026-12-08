@@ -88,6 +88,7 @@ vars = {
   'speedometer_3.1_revision': '1386415be8fef2f6b6bbdbe1828872471c5d802a',
 
   'nodejs_version': '26.13.1',
+  'bundletool_version': '1.18.3.a67d61c961',
 }
 
 # Only these hosts are allowed for dependencies in this DEPS file.
@@ -100,6 +101,16 @@ allowed_hosts = [
 deps = {
   'buildtools': {
     'url': Var('buildtools_git') + '@' + Var('buildtools_revision'),
+    'condition': 'not build_with_chromium',
+  },
+  'third_party/android_build_tools/bundletool': {
+    'packages': [
+      {
+        'package': 'chromium/third_party/android_build_tools/bundletool',
+        'version': 'version:2@{bundletool_version}',
+      },
+    ],
+    'dep_type': 'cipd',
     'condition': 'not build_with_chromium',
   },
   'third_party/clang-format/script': {
