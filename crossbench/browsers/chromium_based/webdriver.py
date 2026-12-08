@@ -304,11 +304,19 @@ class ChromiumBasedWebDriver(
 
     # TODO: support remote platforms
     driver = self._create_driver(options, service)
-    # Prevent debugging overhead.
+    self._disable_stack_capture(driver)
+    return driver
+
+  @override
+  def _switch_to_new_window(self, window_type: str) -> None:
+    super()._switch_to_new_window(window_type)
+    self._disable_stack_capture(self._private_driver)
+
+  def _disable_stack_capture(self, driver: webdriver.Remote) -> None:
+    # The stack limit is target-specific and defaults to 200 in new targets.
     self._execute_cdp_cmd(
       driver, "Runtime.setMaxCallStackSizeToCapture", {"size": 0}
     )
-    return driver
 
   def _open_startup_urls_fallback(self, startup_urls: Sequence[str]) -> None:
     # TODO(crbug.com/586271456): Pass startup_urls as positional launch args
@@ -475,6 +483,7 @@ class ChromiumBasedWebDriver(
   @override
   def switch_window(self, window_id: str) -> None:
     self._private_driver.switch_to.window(window_id)
+    self._disable_stack_capture(self._private_driver)
 
   @override
   def switch_tab(
@@ -514,7 +523,7 @@ class ChromiumBasedWebDriver(
         handles = driver.window_handles
 
       for handle in handles:
-        driver.switch_to.window(handle)
+        self.switch_window(handle)
         if title is not None and title.search(driver.title) is None:
           continue
         if url is not None and url.search(driver.current_url) is None:
@@ -552,11 +561,11 @@ class ChromiumBasedWebDriver(
     driver.close()
 
     if tab_to_close != original_handle:
-      driver.switch_to.window(original_handle)
+      self.switch_window(original_handle)
     elif handles := driver.window_handles:
       # When a tab closes itself, arbitrarily default
       # to switching to the first tab.
-      driver.switch_to.window(handles[0])
+      self.switch_window(handles[0])
 
   @property
   def current_url(self) -> str:

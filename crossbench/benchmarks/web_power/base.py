@@ -67,7 +67,7 @@ if TYPE_CHECKING:
 # - The C portion of a.b.c refers to minor, score-unaffecting changes; e.g.
 #   "quality of life" improvements, changes to the cool-off period determined
 #   not to affect thermals, etc.
-VERSION_STRING: Final[str] = "1.1.17"
+VERSION_STRING: Final[str] = "1.1.18"
 
 
 # Equivalent to C++'s std::optional::value_or. The Pythonic alternative of

@@ -14,6 +14,7 @@ import selenium.common.exceptions
 import urllib3
 
 from crossbench import path as pth
+from crossbench.action_runner.action.enums import WindowTarget
 from crossbench.browsers.browser import Browser
 from crossbench.browsers.chrome.webdriver import ChromeWebDriverAndroid
 from crossbench.browsers.chromium.base import ChromiumBaseMixin
@@ -300,8 +301,41 @@ class MockChromiumBasedWebDriver(ChromiumBaseMixin, ChromiumBasedWebDriver):
 
 
 class ChromiumBasedWebDriverTestCase(unittest.TestCase):
+  def test_show_url_new_target_disables_stack_capture(self) -> None:
+    for target, window_type in (
+      (WindowTarget.NEW_TAB, "tab"),
+      (WindowTarget.NEW_WINDOW, "window"),
+    ):
+      with self.subTest(target=str(target)):
+        mock_driver = mock.MagicMock(name="Mock Driver")
+        mock_driver.execute.return_value = {"value": {}}
+        browser = MockChromiumBasedWebDriver("test-driver", mock_driver)
+        with (
+          mock.patch.object(browser, "_setup_window"),
+          mock.patch("crossbench.browsers.webdriver.time.sleep"),
+        ):
+          browser.show_url("https://example.com", target=target)
+
+        self.assertEqual(
+          mock_driver.mock_calls,
+          [
+            mock.call.switch_to.new_window(window_type),
+            mock.call.execute(
+              "executeCdpCommand",
+              {
+                "cmd": "Runtime.setMaxCallStackSizeToCapture",
+                "params": {
+                  "size": 0,
+                },
+              },
+            ),
+            mock.call.get("https://example.com"),
+          ],
+        )
+
   def _make_tab_switch_mocks(self, handles, current):
     mock_driver = mock.MagicMock(name="Mock Driver")
+    mock_driver.execute.return_value = {"value": {}}
     browser = MockChromiumBasedWebDriver("test-driver", mock_driver)
 
     def switch_to_window(handle):
@@ -378,6 +412,53 @@ class ChromiumBasedWebDriverTestCase(unittest.TestCase):
     }
     with self.assertRaisesRegex(ValueError, "Uncaught"):
       browser.js_with_user_gesture("throw new Error('no');")
+
+  def test_switch_window_disables_stack_capture(self):
+    browser, mock_driver = self._make_tab_switch_mocks(["a", "b"], "a")
+
+    browser.switch_window("b")
+
+    self.assertEqual(
+      mock_driver.mock_calls,
+      [
+        mock.call.switch_to.window("b"),
+        mock.call.execute(
+          "executeCdpCommand",
+          {
+            "cmd": "Runtime.setMaxCallStackSizeToCapture",
+            "params": {
+              "size": 0,
+            },
+          },
+        ),
+      ],
+    )
+
+  def test_switch_tab_disables_stack_capture(self):
+    browser, mock_driver = self._make_tab_switch_mocks(["a", "b"], "a")
+
+    self.assertEqual(
+      browser.switch_tab(
+        title=re.compile("^b$"), timeout=dt.timedelta(seconds=5)
+      ),
+      "b",
+    )
+
+    self.assertEqual(
+      mock_driver.mock_calls,
+      [
+        mock.call.switch_to.window("b"),
+        mock.call.execute(
+          "executeCdpCommand",
+          {
+            "cmd": "Runtime.setMaxCallStackSizeToCapture",
+            "params": {
+              "size": 0,
+            },
+          },
+        ),
+      ],
+    )
 
   def test_switch_tab_title(self):
     browser, mock_driver = self._make_tab_switch_mocks(["a", "b", "c"], "b")

@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
 # We should increase the minor version number every time there are any changes
 # that might affect the benchmark score.
-VERSION_STRING: Final[str] = "2.9.0"
+VERSION_STRING: Final[str] = "2.10.0"
 
 
 class MetricStats(TypedDict):

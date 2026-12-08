@@ -319,9 +319,9 @@ class WebDriverBrowser(Browser, metaclass=abc.ABCMeta):
         # Do the navigation in the active tab.
         pass
       elif target == WindowTarget.NEW_TAB:
-        self._private_driver.switch_to.new_window("tab")
+        self._switch_to_new_window("tab")
       elif target == WindowTarget.NEW_WINDOW:
-        self._private_driver.switch_to.new_window("window")
+        self._switch_to_new_window("window")
         # Allow the new window to settle before modifying the viewport, etc.
         time.sleep(1)
         self._setup_window()
@@ -335,7 +335,10 @@ class WebDriverBrowser(Browser, metaclass=abc.ABCMeta):
 
   @override
   def switch_to_new_tab(self) -> None:
-    self._private_driver.switch_to.new_window("tab")
+    self._switch_to_new_window("tab")
+
+  def _switch_to_new_window(self, window_type: str) -> None:
+    self._private_driver.switch_to.new_window(window_type)
 
   def trusted_click(self, selector: str) -> None:
     # Triggers a native click, generating a trusted user gesture in the browser.
