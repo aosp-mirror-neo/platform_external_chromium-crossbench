@@ -14,7 +14,7 @@ from tests.crossbench.base import BaseCrossbenchTestCase
 
 class BenchmarksTest(BaseCrossbenchTestCase):
   def test_pinpoint_benchmark_name(self):
-    self.assertEqual(pinpoint_benchmark_name("blink-ai"), "blink-ai.crossbench")
+    self.assertEqual(pinpoint_benchmark_name("chiaperf"), "chiaperf.crossbench")
     self.assertEqual(
       pinpoint_benchmark_name("devtools_frontend"),
       "devtools_frontend.crossbench",
@@ -25,6 +25,8 @@ class BenchmarksTest(BaseCrossbenchTestCase):
     self.assertIsNone(pinpoint_benchmark_name("invalid_name"))
 
   def test_is_crossbench_benchmark(self):
+    self.assertTrue(is_crossbench_benchmark("chiaperf.crossbench"))
+    self.assertTrue(is_crossbench_benchmark("blink-ai.crossbench"))
     self.assertTrue(is_crossbench_benchmark("speedometer3.0.crossbench"))
     self.assertTrue(is_crossbench_benchmark("devtools_frontend.crossbench"))
     self.assertTrue(is_crossbench_benchmark("jetstream3.0.crossbench"))

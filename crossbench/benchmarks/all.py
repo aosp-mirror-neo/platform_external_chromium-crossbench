@@ -2,7 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-from crossbench.benchmarks.blink_ai import BlinkAIBenchmark
+from crossbench.benchmarks.chiaperf import ChiaPerfBenchmark
 from crossbench.benchmarks.devtools_frontend.devtools_frontend_benchmark import (
   DevToolsFrontendBenchmark,
 )
@@ -70,7 +70,7 @@ from crossbench.benchmarks.webai import WebAIBenchmark
 from crossbench.benchmarks.webxprt import WebXPRT5Benchmark
 
 __all__ = [
-  "BlinkAIBenchmark",
+  "ChiaPerfBenchmark",
   "DevToolsFrontendBenchmark",
   "EmbedderBenchmark",
   "JetStream11Benchmark",

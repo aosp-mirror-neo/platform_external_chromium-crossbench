@@ -30,10 +30,10 @@ from crossbench.helper import url_helper
 from crossbench.parse import ObjectParser
 from crossbench.stories.press_benchmark import PressBenchmarkStory
 
-from .config import registry as blink_ai_registry
+from .config import registry as chiaperf_registry
 from .config.language_model import LANGUAGE_MODEL_API
 from .config.registry import get_api_config
-from .probe import BlinkAIProbe
+from .probe import ChiaPerfProbe
 
 if TYPE_CHECKING:
   from crossbench.benchmarks.base import VersionParts
@@ -42,14 +42,14 @@ if TYPE_CHECKING:
   from crossbench.runner.run import Run
   from crossbench.stories.story import Story
 
-  from .config.base import BlinkAIApiConfig
+  from .config.base import ChiaPerfApiConfig
 
 
-class BlinkAIStory(PressBenchmarkStory):
-  NAME: ClassVar[str] = "blink_ai"
-  URL: ClassVar[str] = "https://chromium-workloads.web.app/blink-ai/main/"
+class ChiaPerfStory(PressBenchmarkStory):
+  NAME: ClassVar[str] = "chiaperf"
+  URL: ClassVar[str] = "https://chromium-workloads.web.app/chiaperf/main/"
   URL_OFFICIAL: ClassVar[str] = (
-    "https://chromium-workloads.web.app/blink-ai/main/"
+    "https://chromium-workloads.web.app/chiaperf/main/"
   )
   URL_LOCAL: ClassVar[str] = "http://localhost:8000/"
   SUBSTORIES: ClassVar[tuple[str, ...]] = LANGUAGE_MODEL_API.all_substory_names
@@ -102,7 +102,7 @@ class BlinkAIStory(PressBenchmarkStory):
     api_name: str = LANGUAGE_MODEL_API.name,
     model: str | None = None,
   ) -> None:
-    self._api_config: Final[BlinkAIApiConfig] = get_api_config(api_name)
+    self._api_config: Final[ChiaPerfApiConfig] = get_api_config(api_name)
     if model is not None:
       self._api_config.get_model_config(model)
     self._model: Final[str | None] = model
@@ -111,7 +111,7 @@ class BlinkAIStory(PressBenchmarkStory):
     super().__init__(substories=substories, url=url or self.URL)
 
   @property
-  def api_config(self) -> BlinkAIApiConfig:
+  def api_config(self) -> ChiaPerfApiConfig:
     return self._api_config
 
   @property
@@ -224,7 +224,7 @@ class BlinkAIStory(PressBenchmarkStory):
       status = actions.js("return window.testStatus;")
       if status != "success":
         raise ValueError(
-          "Blink-AI Benchmark did not finish successfully. "
+          "ChiaPerf Benchmark did not finish successfully. "
           f"Final testStatus: '{status}'. "
         )
 
@@ -236,8 +236,8 @@ class BlinkAIStory(PressBenchmarkStory):
         )
 
 
-class BlinkAIStoryFilter(PressBenchmarkStoryFilter[BlinkAIStory]):
-  """Filter Blink AI stories by API, model, and substory name or regexp.
+class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
+  """Filter ChiaPerf stories by API, model, and substory name or regexp.
 
   Examples:
     Single API (default --api=language_model):
@@ -258,7 +258,7 @@ class BlinkAIStoryFilter(PressBenchmarkStoryFilter[BlinkAIStory]):
   def api_configs_help(cls) -> str:
     parts = [
       f"{api_name}: {', '.join(cfg.all_substory_names)}"
-      for api_name, cfg in blink_ai_registry.API_CONFIGS.items()
+      for api_name, cfg in chiaperf_registry.API_CONFIGS.items()
     ]
     return "Available stories per API: " + "; ".join(parts)
 
@@ -267,7 +267,7 @@ class BlinkAIStoryFilter(PressBenchmarkStoryFilter[BlinkAIStory]):
     return tuple(
       OrderedSet(
         model
-        for cfg in blink_ai_registry.API_CONFIGS.values()
+        for cfg in chiaperf_registry.API_CONFIGS.values()
         for model in cfg.models
       )
     )
@@ -291,7 +291,7 @@ class BlinkAIStoryFilter(PressBenchmarkStoryFilter[BlinkAIStory]):
         raise ValueError(
           "Cannot combine 'all' with specific API names in --api."
         )
-      return tuple(blink_ai_registry.API_CONFIGS)
+      return tuple(chiaperf_registry.API_CONFIGS)
     return tuple(get_api_config(name).name for name in raw_names)
 
   @classmethod
@@ -351,7 +351,7 @@ class BlinkAIStoryFilter(PressBenchmarkStoryFilter[BlinkAIStory]):
 
   def __init__(
     self,
-    story_cls: type[BlinkAIStory],
+    story_cls: type[ChiaPerfStory],
     patterns: Sequence[str],
     args: argparse.Namespace,
     separate: bool = False,
@@ -360,7 +360,7 @@ class BlinkAIStoryFilter(PressBenchmarkStoryFilter[BlinkAIStory]):
     api_names: Sequence[str] = (LANGUAGE_MODEL_API.name,),
     model: str | None = None,
   ) -> None:
-    self._api_configs: Final[tuple[BlinkAIApiConfig, ...]] = tuple(
+    self._api_configs: Final[tuple[ChiaPerfApiConfig, ...]] = tuple(
       get_api_config(name) for name in self.parse_api_names(api_names)
     )
     if self._has_multiple_apis and not separate:
@@ -429,14 +429,16 @@ class BlinkAIStoryFilter(PressBenchmarkStoryFilter[BlinkAIStory]):
     return grouped
 
   @override
-  def filter_by_name(self, patterns: Sequence[str]) -> tuple[BlinkAIStory, ...]:
+  def filter_by_name(
+    self, patterns: Sequence[str]
+  ) -> tuple[ChiaPerfStory, ...]:
     if not isinstance(patterns, (list, tuple)):
       raise ValueError(
         "Expected Sequence of story name or patterns "
         f"but got {type(patterns)!r}."
       )
     per_api_patterns = self._group_by_api(patterns)
-    stories: list[BlinkAIStory] = []
+    stories: list[ChiaPerfStory] = []
     for api_config in self._api_configs:
       if not (api_patterns := per_api_patterns[api_config.name]):
         continue
@@ -452,9 +454,9 @@ class BlinkAIStoryFilter(PressBenchmarkStoryFilter[BlinkAIStory]):
 
   def _stories_for_api(
     self,
-    api_config: BlinkAIApiConfig,
+    api_config: ChiaPerfApiConfig,
     names: Sequence[str],
-  ) -> tuple[BlinkAIStory, ...]:
+  ) -> tuple[ChiaPerfStory, ...]:
     if not self.separate:
       api_config.validate_combined_substories(names, model=self._model)
     return self.story_cls.from_names(
@@ -468,11 +470,11 @@ class BlinkAIStoryFilter(PressBenchmarkStoryFilter[BlinkAIStory]):
   @override
   def stories_from_names(
     self, names: Sequence[str]
-  ) -> tuple[BlinkAIStory, ...]:
+  ) -> tuple[ChiaPerfStory, ...]:
     if not names:
       raise ValueError("No substories provided")
     per_api_names = self._group_by_api(names)
-    stories: list[BlinkAIStory] = []
+    stories: list[ChiaPerfStory] = []
     for api_config in self._api_configs:
       if not (api_substory_names := per_api_names[api_config.name]):
         continue
@@ -482,28 +484,34 @@ class BlinkAIStoryFilter(PressBenchmarkStoryFilter[BlinkAIStory]):
     return tuple(stories)
 
 
-class BlinkAIBenchmark(PressBenchmark):
+class ChiaPerfBenchmark(PressBenchmark):
   """
   Benchmark runner for Chrome Built-in on-device AI APIs.
   """
 
-  NAME: ClassVar[str] = "blink-ai"
+  NAME: ClassVar[str] = "chiaperf"
   _VERSION: ClassVar[VersionParts] = ("main",)
-  DEFAULT_STORY_CLS = BlinkAIStory
-  PROBES: ClassVar[tuple[type[BlinkAIProbe], ...]] = (BlinkAIProbe,)
+  DEFAULT_STORY_CLS = ChiaPerfStory
+  PROBES: ClassVar[tuple[type[ChiaPerfProbe], ...]] = (ChiaPerfProbe,)
   STORY_FILTER_CLS: ClassVar[type[PressBenchmarkStoryFilter]] = (
-    BlinkAIStoryFilter
+    ChiaPerfStoryFilter
   )
 
   @classmethod
   @override
   def short_base_name(cls) -> str:
-    return "blink-ai"
+    return "chiaperf"
 
   @classmethod
   @override
   def base_name(cls) -> str:
-    return "blink-ai"
+    return "chiaperf"
+
+  @classmethod
+  @override
+  def aliases(cls) -> tuple[str, ...]:
+    # Deprecated alias kept during migration (b/593180955).
+    return ("blink-ai", *super().aliases())
 
   @classmethod
   @override
@@ -515,7 +523,7 @@ class BlinkAIBenchmark(PressBenchmark):
       return flags
 
     chrome_flags = ChromeFlags(flags)
-    assert isinstance(story, BlinkAIStory)
+    assert isinstance(story, ChiaPerfStory)
     logging.info("Injecting experimental built-in AI flags for Chrome...")
     for feature in story.required_features:
       chrome_flags.features.enable(feature)

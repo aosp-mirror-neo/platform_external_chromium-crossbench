@@ -4,7 +4,7 @@
 
 from typing import Final
 
-from .base import BlinkAIApiConfig, BlinkAIModelConfig, BlinkAISubstoryConfig
+from .base import ChiaPerfApiConfig, ChiaPerfModelConfig, ChiaPerfSubstoryConfig
 
 # Decisions API stories, see
 # https://github.com/explainers-by-googlers/decisions-api.
@@ -13,7 +13,7 @@ from .base import BlinkAIApiConfig, BlinkAIModelConfig, BlinkAISubstoryConfig
 # `DecisionModel.create()` uses, so each backend gets its own perf series. See
 # `GetEnabledDecisionModelBackends()` in chrome/browser/ai/ai_manager.cc.
 # TODO(crbug.com/565849508): Add the Laya backends once they create sessions.
-DECISION_MODEL_API: Final[BlinkAIApiConfig] = BlinkAIApiConfig.create(
+DECISION_MODEL_API: Final[ChiaPerfApiConfig] = ChiaPerfApiConfig.create(
   name="decision_model",
   js_global="DecisionModel",
   base_features=(
@@ -32,11 +32,11 @@ DECISION_MODEL_API: Final[BlinkAIApiConfig] = BlinkAIApiConfig.create(
     "feed_ranking",
   ),
   models=(
-    BlinkAIModelConfig.create(
+    ChiaPerfModelConfig.create(
       "embedding_gemma_v1",
       features=("AIDecisionModelAPI:backend/embedding_gemma_v1",),
     ),
-    BlinkAIModelConfig.create(
+    ChiaPerfModelConfig.create(
       "gemma4_cpu",
       features=(
         "AIDecisionModelAPI:backend/language_model",
@@ -52,9 +52,9 @@ DECISION_MODEL_API: Final[BlinkAIApiConfig] = BlinkAIApiConfig.create(
     ),
   ),
   substories=(
-    BlinkAISubstoryConfig("intent_routing"),
-    BlinkAISubstoryConfig("search_filters"),
-    BlinkAISubstoryConfig("draft_typing"),
-    BlinkAISubstoryConfig("feed_ranking"),
+    ChiaPerfSubstoryConfig("intent_routing"),
+    ChiaPerfSubstoryConfig("search_filters"),
+    ChiaPerfSubstoryConfig("draft_typing"),
+    ChiaPerfSubstoryConfig("feed_ranking"),
   ),
 )

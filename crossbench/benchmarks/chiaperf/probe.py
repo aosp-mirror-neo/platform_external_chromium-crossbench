@@ -28,13 +28,13 @@ DEFAULT_VRAM_INTERVAL: Final[dt.timedelta] = dt.timedelta(seconds=1)
 MIN_VRAM_INTERVAL: Final[dt.timedelta] = dt.timedelta(milliseconds=50)
 
 
-class BlinkAIProbe(BenchmarkProbeMixin, JsonResultProbe):
+class ChiaPerfProbe(BenchmarkProbeMixin, JsonResultProbe):
   """
-  Custom probe for Blink AI benchmark.
+  Custom probe for ChiaPerf benchmark.
   Extracts window.metrics from the browser tab and monitors GPU VRAM usage.
   """
 
-  NAME: ClassVar[str] = "blink_ai"
+  NAME: ClassVar[str] = "chiaperf"
 
   @classmethod
   @override
@@ -75,14 +75,14 @@ class BlinkAIProbe(BenchmarkProbeMixin, JsonResultProbe):
       browser.flags.pop(flag, None)
 
   @override
-  def create_context(self, run: Run) -> BlinkAIProbeContext:
+  def create_context(self, run: Run) -> ChiaPerfProbeContext:
     context = super().create_context(run)
-    assert isinstance(context, BlinkAIProbeContext)
+    assert isinstance(context, ChiaPerfProbeContext)
     return context
 
   @override
-  def get_context_cls(self) -> type[BlinkAIProbeContext]:
-    return BlinkAIProbeContext
+  def get_context_cls(self) -> type[ChiaPerfProbeContext]:
+    return ChiaPerfProbeContext
 
   @override
   def merge_stories(self, group: StoriesRunGroup) -> ProbeResult:
@@ -99,10 +99,10 @@ class BlinkAIProbe(BenchmarkProbeMixin, JsonResultProbe):
     )
 
 
-class BlinkAIProbeContext(JsonResultProbeContext[BlinkAIProbe]):
+class ChiaPerfProbeContext(JsonResultProbeContext[ChiaPerfProbe]):
   JS: ClassVar[str] = "return JSON.stringify(window.metrics || {});"
 
-  def __init__(self, probe: BlinkAIProbe, run: Run) -> None:
+  def __init__(self, probe: ChiaPerfProbe, run: Run) -> None:
     super().__init__(probe, run)
     self._vram_poller: Final[VramPoller] = VramPoller(
       self.browser_platform, self.probe.vram_interval

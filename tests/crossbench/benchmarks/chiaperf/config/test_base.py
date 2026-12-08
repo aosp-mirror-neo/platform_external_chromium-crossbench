@@ -8,33 +8,33 @@ import unittest
 
 from immutabledict import immutabledict
 
-from crossbench.benchmarks.blink_ai.config.base import (
-  BlinkAIApiConfig,
-  BlinkAIModelConfig,
-  BlinkAISubstoryConfig,
+from crossbench.benchmarks.chiaperf.config.base import (
+  ChiaPerfApiConfig,
+  ChiaPerfModelConfig,
+  ChiaPerfSubstoryConfig,
 )
-from crossbench.benchmarks.blink_ai.config.decision_model import (
+from crossbench.benchmarks.chiaperf.config.decision_model import (
   DECISION_MODEL_API,
 )
-from crossbench.benchmarks.blink_ai.config.language_model import (
+from crossbench.benchmarks.chiaperf.config.language_model import (
   LANGUAGE_MODEL_API,
 )
-from crossbench.benchmarks.blink_ai.config.registry import (
+from crossbench.benchmarks.chiaperf.config.registry import (
   API_CONFIGS,
-  BlinkAIApiRegistry,
+  ChiaPerfApiRegistry,
   get_api_config,
 )
-from crossbench.benchmarks.blink_ai.config.summarizer import SUMMARIZER_API
+from crossbench.benchmarks.chiaperf.config.summarizer import SUMMARIZER_API
 from tests import test_helper
 
 
-class BlinkAIConfigTestCase(unittest.TestCase):
+class ChiaPerfConfigTestCase(unittest.TestCase):
   def test_model_config_parse(self) -> None:
-    short_cfg = BlinkAIModelConfig.parse("v4")
-    self.assertEqual(short_cfg, BlinkAIModelConfig(name="v4"))
-    self.assertEqual(BlinkAIModelConfig.parse_str("v4"), short_cfg)
+    short_cfg = ChiaPerfModelConfig.parse("v4")
+    self.assertEqual(short_cfg, ChiaPerfModelConfig(name="v4"))
+    self.assertEqual(ChiaPerfModelConfig.parse_str("v4"), short_cfg)
 
-    dict_cfg = BlinkAIModelConfig.parse(
+    dict_cfg = ChiaPerfModelConfig.parse(
       {
         "name": "v4",
         "features": ["OnDeviceModelConversationBackend", "Foo"],
@@ -42,32 +42,34 @@ class BlinkAIConfigTestCase(unittest.TestCase):
     )
     self.assertEqual(
       dict_cfg,
-      BlinkAIModelConfig(
+      ChiaPerfModelConfig(
         name="v4",
         features=("OnDeviceModelConversationBackend", "Foo"),
       ),
     )
 
-    hjson_cfg = BlinkAIModelConfig.parse("{name: 'v4', features: ['Foo']}")
+    hjson_cfg = ChiaPerfModelConfig.parse("{name: 'v4', features: ['Foo']}")
     self.assertEqual(
-      hjson_cfg, BlinkAIModelConfig(name="v4", features=("Foo",))
+      hjson_cfg, ChiaPerfModelConfig(name="v4", features=("Foo",))
     )
 
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAIModelConfig.parse("")
+      ChiaPerfModelConfig.parse("")
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAIModelConfig.parse({})
+      ChiaPerfModelConfig.parse({})
 
   def test_model_config_url_params(self) -> None:
-    self.assertEqual(BlinkAIModelConfig("v4").url_params, immutabledict())
-    self.assertEqual(BlinkAIModelConfig.parse("v4").url_params, immutabledict())
+    self.assertEqual(ChiaPerfModelConfig("v4").url_params, immutabledict())
+    self.assertEqual(
+      ChiaPerfModelConfig.parse("v4").url_params, immutabledict()
+    )
 
-    cfg = BlinkAIModelConfig.create("slow", url_params={"budget": "small"})
+    cfg = ChiaPerfModelConfig.create("slow", url_params={"budget": "small"})
     self.assertIsInstance(cfg.url_params, immutabledict)
     self.assertEqual(cfg.url_params, immutabledict({"budget": "small"}))
     self.assertIsInstance(hash(cfg), int)
     self.assertEqual(
-      BlinkAIModelConfig.parse(
+      ChiaPerfModelConfig.parse(
         {
           "name": "slow",
           "url_params": {
@@ -78,26 +80,30 @@ class BlinkAIConfigTestCase(unittest.TestCase):
       cfg,
     )
     self.assertEqual(
-      BlinkAIModelConfig.parse("{name: 'slow', url_params: {budget: 'small'}}"),
+      ChiaPerfModelConfig.parse(
+        "{name: 'slow', url_params: {budget: 'small'}}"
+      ),
       cfg,
     )
 
     for reserved in ("api", "stories"):
       with self.assertRaises(ValueError):
-        BlinkAIModelConfig.create("slow", url_params={reserved: "other"})
+        ChiaPerfModelConfig.create("slow", url_params={reserved: "other"})
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAIModelConfig.create("slow", url_params={"budget": ""})
+      ChiaPerfModelConfig.create("slow", url_params={"budget": ""})
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAIModelConfig.parse({"name": "slow", "url_params": {"budget": 1}})
+      ChiaPerfModelConfig.parse({"name": "slow", "url_params": {"budget": 1}})
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAIModelConfig.parse({"name": "slow", "url_params": ["budget"]})
+      ChiaPerfModelConfig.parse({"name": "slow", "url_params": ["budget"]})
 
   def test_substory_config_parse(self) -> None:
-    short_cfg = BlinkAISubstoryConfig.parse("writer_short")
-    self.assertEqual(short_cfg, BlinkAISubstoryConfig(name="writer_short"))
-    self.assertEqual(BlinkAISubstoryConfig.parse_str("writer_short"), short_cfg)
+    short_cfg = ChiaPerfSubstoryConfig.parse("writer_short")
+    self.assertEqual(short_cfg, ChiaPerfSubstoryConfig(name="writer_short"))
+    self.assertEqual(
+      ChiaPerfSubstoryConfig.parse_str("writer_short"), short_cfg
+    )
 
-    dict_cfg = BlinkAISubstoryConfig.parse(
+    dict_cfg = ChiaPerfSubstoryConfig.parse(
       {
         "name": "writer_long",
         "features": ["FeatureA"],
@@ -106,19 +112,19 @@ class BlinkAIConfigTestCase(unittest.TestCase):
     )
     self.assertEqual(
       dict_cfg,
-      BlinkAISubstoryConfig(
+      ChiaPerfSubstoryConfig(
         name="writer_long",
         features=("FeatureA",),
         model="v4",
       ),
     )
 
-    hjson_cfg = BlinkAISubstoryConfig.parse(
+    hjson_cfg = ChiaPerfSubstoryConfig.parse(
       "{name: 'writer_long', features: ['FeatureA'], model: 'v4'}"
     )
     self.assertEqual(hjson_cfg, dict_cfg)
 
-    excluded_cfg = BlinkAISubstoryConfig.parse(
+    excluded_cfg = ChiaPerfSubstoryConfig.parse(
       {
         "name": "writer_teaser",
         "excluded_models": ["speed"],
@@ -126,28 +132,28 @@ class BlinkAIConfigTestCase(unittest.TestCase):
     )
     self.assertEqual(
       excluded_cfg,
-      BlinkAISubstoryConfig(
+      ChiaPerfSubstoryConfig(
         name="writer_teaser",
         excluded_models=("speed",),
       ),
     )
     self.assertEqual(
-      BlinkAISubstoryConfig.parse(
+      ChiaPerfSubstoryConfig.parse(
         "{name: 'writer_teaser', excluded_models: ['speed']}"
       ),
       excluded_cfg,
     )
 
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAISubstoryConfig.parse("")
+      ChiaPerfSubstoryConfig.parse("")
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAISubstoryConfig.parse({})
+      ChiaPerfSubstoryConfig.parse({})
     with self.assertRaises(ValueError):
-      BlinkAISubstoryConfig(
+      ChiaPerfSubstoryConfig(
         name="writer_long", model="v4", excluded_models=("speed",)
       )
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAISubstoryConfig.parse(
+      ChiaPerfSubstoryConfig.parse(
         {
           "name": "writer_long",
           "model": "v4",
@@ -156,10 +162,10 @@ class BlinkAIConfigTestCase(unittest.TestCase):
       )
 
   def test_api_config_substory_duration(self) -> None:
-    default_cfg = BlinkAIApiConfig.parse("writer:Writer")
+    default_cfg = ChiaPerfApiConfig.parse("writer:Writer")
     self.assertEqual(default_cfg.substory_duration, dt.timedelta(seconds=100))
 
-    custom_cfg = BlinkAIApiConfig.parse(
+    custom_cfg = ChiaPerfApiConfig.parse(
       {
         "name": "writer",
         "js_global": "Writer",
@@ -170,7 +176,7 @@ class BlinkAIConfigTestCase(unittest.TestCase):
 
     for invalid in (0, -1):
       with self.assertRaises(argparse.ArgumentTypeError):
-        BlinkAIApiConfig.parse(
+        ChiaPerfApiConfig.parse(
           {
             "name": "writer",
             "js_global": "Writer",
@@ -178,25 +184,27 @@ class BlinkAIConfigTestCase(unittest.TestCase):
           }
         )
       with self.assertRaises(argparse.ArgumentTypeError):
-        BlinkAIApiConfig.create(
+        ChiaPerfApiConfig.create(
           name="writer",
           js_global="Writer",
           substory_duration=dt.timedelta(seconds=invalid),
         )
 
   def test_api_config_parse(self) -> None:
-    short_cfg = BlinkAIApiConfig.parse("language_model:LanguageModel")
+    short_cfg = ChiaPerfApiConfig.parse("language_model:LanguageModel")
     self.assertEqual(
       short_cfg,
-      BlinkAIApiConfig.create(name="language_model", js_global="LanguageModel"),
+      ChiaPerfApiConfig.create(
+        name="language_model", js_global="LanguageModel"
+      ),
     )
     self.assertEqual(
-      BlinkAIApiConfig.parse_str("language_model:LanguageModel"),
+      ChiaPerfApiConfig.parse_str("language_model:LanguageModel"),
       short_cfg,
     )
     self.assertIsInstance(hash(short_cfg), int)
 
-    dict_cfg = BlinkAIApiConfig.parse(
+    dict_cfg = ChiaPerfApiConfig.parse(
       {
         "name": "writer",
         "js_global": "Writer",
@@ -229,15 +237,15 @@ class BlinkAIConfigTestCase(unittest.TestCase):
     self.assertIsInstance(hash(dict_cfg), int)
     self.assertEqual(
       dict_cfg.get_model_config("v1"),
-      BlinkAIModelConfig(name="v1", features=("WriterModelV1",)),
+      ChiaPerfModelConfig(name="v1", features=("WriterModelV1",)),
     )
     self.assertEqual(
       dict_cfg.get_substory_config("writer_short"),
-      BlinkAISubstoryConfig(name="writer_short"),
+      ChiaPerfSubstoryConfig(name="writer_short"),
     )
     self.assertEqual(
       dict_cfg.get_substory_config("writer_long"),
-      BlinkAISubstoryConfig(
+      ChiaPerfSubstoryConfig(
         name="writer_long",
         features=("FeatureB",),
         model="v1",
@@ -245,9 +253,9 @@ class BlinkAIConfigTestCase(unittest.TestCase):
     )
 
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAIApiConfig.parse("missing_colon")
+      ChiaPerfApiConfig.parse("missing_colon")
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAIApiConfig.parse(
+      ChiaPerfApiConfig.parse(
         {
           "name": "writer",
           "js_global": "Writer",
@@ -255,7 +263,7 @@ class BlinkAIConfigTestCase(unittest.TestCase):
         }
       )
     with self.assertRaises(argparse.ArgumentTypeError):
-      BlinkAIApiConfig.parse(
+      ChiaPerfApiConfig.parse(
         {
           "name": "writer",
           "js_global": "Writer",
@@ -263,72 +271,72 @@ class BlinkAIConfigTestCase(unittest.TestCase):
         }
       )
     with self.assertRaises(ValueError):
-      BlinkAIApiConfig.create(
+      ChiaPerfApiConfig.create(
         name="writer",
         js_global="Writer",
-        models=immutabledict({"v1": BlinkAIModelConfig("mismatch")}),
+        models=immutabledict({"v1": ChiaPerfModelConfig("mismatch")}),
       )
     with self.assertRaises(ValueError):
-      BlinkAIApiConfig.create(
+      ChiaPerfApiConfig.create(
         name="writer",
         js_global="Writer",
         substories=immutabledict(
           {
-            "writer_short": BlinkAISubstoryConfig("mismatch"),
+            "writer_short": ChiaPerfSubstoryConfig("mismatch"),
           }
         ),
       )
     with self.assertRaises(ValueError):
-      BlinkAIApiConfig.create(
+      ChiaPerfApiConfig.create(
         name="writer",
         js_global="window.Writer",
       )
     with self.assertRaises(ValueError):
-      BlinkAIApiConfig.create(
+      ChiaPerfApiConfig.create(
         name="writer",
         js_global="Writer",
         default_model="unknown_model",
-        models=(BlinkAIModelConfig("v1"),),
+        models=(ChiaPerfModelConfig("v1"),),
       )
     with self.assertRaises(ValueError):
-      BlinkAIApiConfig.create(
+      ChiaPerfApiConfig.create(
         name="writer",
         js_global="Writer",
         default_model="v1",
-        models=(BlinkAIModelConfig("v1"),),
+        models=(ChiaPerfModelConfig("v1"),),
         substories=(
-          BlinkAISubstoryConfig("writer_short", model="unknown_model"),
+          ChiaPerfSubstoryConfig("writer_short", model="unknown_model"),
         ),
       )
     with self.assertRaises(ValueError):
-      BlinkAIApiConfig.create(
+      ChiaPerfApiConfig.create(
         name="writer",
         js_global="Writer",
         default_model="v1",
-        models=(BlinkAIModelConfig("v1"),),
+        models=(ChiaPerfModelConfig("v1"),),
         substories=(
-          BlinkAISubstoryConfig(
+          ChiaPerfSubstoryConfig(
             "writer_short", excluded_models=("unknown_model",)
           ),
         ),
       )
     with self.assertRaises(ValueError):
-      BlinkAIApiConfig.create(
+      ChiaPerfApiConfig.create(
         name="writer",
         js_global="Writer",
         default_model="v1",
         default_substories=("writer_short",),
-        models=(BlinkAIModelConfig("v1"),),
+        models=(ChiaPerfModelConfig("v1"),),
         substories=(
-          BlinkAISubstoryConfig("writer_short", excluded_models=("v1",)),
+          ChiaPerfSubstoryConfig("writer_short", excluded_models=("v1",)),
         ),
       )
     with self.assertRaises(ValueError):
-      BlinkAIApiConfig.create(
+      ChiaPerfApiConfig.create(
         name="writer",
         js_global="Writer",
         default_substories=("unknown_substory",),
-        substories=(BlinkAISubstoryConfig("writer_short"),),
+        substories=(ChiaPerfSubstoryConfig("writer_short"),),
       )
 
   def test_language_model_api_config_resolution(self) -> None:
@@ -336,7 +344,7 @@ class BlinkAIConfigTestCase(unittest.TestCase):
     api_cfg = get_api_config("language_model")
     self.assertEqual(api_cfg, LANGUAGE_MODEL_API)
     self.assertEqual(
-      BlinkAIApiRegistry.get("language_model"), LANGUAGE_MODEL_API
+      ChiaPerfApiRegistry.get("language_model"), LANGUAGE_MODEL_API
     )
     self.assertEqual(api_cfg.js_global, "LanguageModel")
     self.assertEqual(
@@ -405,17 +413,17 @@ class BlinkAIConfigTestCase(unittest.TestCase):
       api_cfg.validate_combined_substories(("language_model", "tool_calling"))
 
   def test_resolve_url_params(self) -> None:
-    api_cfg = BlinkAIApiConfig.create(
+    api_cfg = ChiaPerfApiConfig.create(
       name="writer",
       js_global="Writer",
       default_model="fast",
       models=(
-        BlinkAIModelConfig("fast"),
-        BlinkAIModelConfig.create("slow", url_params={"budget": "small"}),
+        ChiaPerfModelConfig("fast"),
+        ChiaPerfModelConfig.create("slow", url_params={"budget": "small"}),
       ),
       substories=(
-        BlinkAISubstoryConfig("short"),
-        BlinkAISubstoryConfig("long", model="slow"),
+        ChiaPerfSubstoryConfig("short"),
+        ChiaPerfSubstoryConfig("long", model="slow"),
       ),
     )
     small = immutabledict({"budget": "small"})

@@ -12,29 +12,29 @@ from unittest import mock
 
 from immutabledict import immutabledict
 
-from crossbench.benchmarks.blink_ai.blink_ai import (
-  BlinkAIBenchmark,
-  BlinkAIStory,
-  BlinkAIStoryFilter,
+from crossbench.benchmarks.chiaperf.chiaperf import (
+  ChiaPerfBenchmark,
+  ChiaPerfStory,
+  ChiaPerfStoryFilter,
 )
-from crossbench.benchmarks.blink_ai.config.base import (
-  BlinkAIApiConfig,
-  BlinkAIModelConfig,
-  BlinkAISubstoryConfig,
+from crossbench.benchmarks.chiaperf.config.base import (
+  ChiaPerfApiConfig,
+  ChiaPerfModelConfig,
+  ChiaPerfSubstoryConfig,
 )
-from crossbench.benchmarks.blink_ai.config.decision_model import (
+from crossbench.benchmarks.chiaperf.config.decision_model import (
   DECISION_MODEL_API,
 )
-from crossbench.benchmarks.blink_ai.config.language_model import (
+from crossbench.benchmarks.chiaperf.config.language_model import (
   LANGUAGE_MODEL_API,
 )
-from crossbench.benchmarks.blink_ai.config.registry import API_CONFIGS
-from crossbench.benchmarks.blink_ai.config.summarizer import SUMMARIZER_API
-from crossbench.benchmarks.blink_ai.probe import (
+from crossbench.benchmarks.chiaperf.config.registry import API_CONFIGS
+from crossbench.benchmarks.chiaperf.config.summarizer import SUMMARIZER_API
+from crossbench.benchmarks.chiaperf.probe import (
   BYTES_PER_MB,
   MIN_VRAM_INTERVAL,
-  BlinkAIProbe,
-  BlinkAIProbeContext,
+  ChiaPerfProbe,
+  ChiaPerfProbeContext,
 )
 from crossbench.env.runner_env import EnvConfig, ValidationMode
 from crossbench.runner.runner import Runner
@@ -59,7 +59,7 @@ SAMPLE_STORY_METRICS: Final[immutabledict[str, Any]] = immutabledict(
 VRAM_STAT_NAMES: Final[tuple[str, ...]] = ("peak", "baseline", "delta")
 
 
-class BlinkAITestCase(helper.SubStoryTestCase):
+class ChiaPerfTestCase(helper.SubStoryTestCase):
   @override
   def setUp(self) -> None:
     super().setUp()
@@ -68,20 +68,20 @@ class BlinkAITestCase(helper.SubStoryTestCase):
   @property
   @override
   def benchmark_cls(self):
-    return BlinkAIBenchmark
+    return ChiaPerfBenchmark
 
   @property
   @override
   def story_cls(self):
-    return BlinkAIStory
+    return ChiaPerfStory
 
   @property
   def probe_cls(self):
-    return BlinkAIProbe
+    return ChiaPerfProbe
 
   @property
   def probe_context_cls(self):
-    return BlinkAIProbeContext
+    return ChiaPerfProbeContext
 
   @override
   def test_instantiate_all_stories(self) -> None:
@@ -128,7 +128,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
         all_sampled.set()
       return result
 
-    probe = BlinkAIProbe(vram_interval=MIN_VRAM_INTERVAL)
+    probe = ChiaPerfProbe(vram_interval=MIN_VRAM_INTERVAL)
 
     mock_browser = mock.Mock()
     mock_browser.platform = self.platform
@@ -137,7 +137,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     mock_run = mock.Mock()
     mock_run.browser = mock_browser
     mock_run.get_default_probe_result_path = mock.Mock(
-      return_value=self.out_dir / "blink_ai.json"
+      return_value=self.out_dir / "chiaperf.json"
     )
     mock_run.results = mock.Mock()
 
@@ -146,7 +146,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     mock_actions.js.return_value = json.dumps(js_metrics)
     mock_run.actions = mock.MagicMock(return_value=mock_actions)
 
-    context = BlinkAIProbeContext(probe, mock_run)
+    context = ChiaPerfProbeContext(probe, mock_run)
     with mock.patch.object(
       self.platform, "gpu_vram_used", side_effect=side_effect
     ):
@@ -279,7 +279,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
       self.assertSequenceEqual(browser.expected_js, [])
 
   def test_custom_url(self):
-    custom_url = "http://test.example.com/blink_ai"
+    custom_url = "http://test.example.com/chiaperf"
     stories = self.story_cls.from_names(["language_model"], url=custom_url)
     self.assertEqual(len(stories), 1)
     story = stories[0]
@@ -324,7 +324,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
       with self.assertRaises(ValueError) as cm_err:
         runner.run()
       self.assertIn(
-        "Blink-AI Benchmark did not finish successfully",
+        "ChiaPerf Benchmark did not finish successfully",
         str(cm_err.exception),
       )
     cm.assert_called_once()
@@ -546,17 +546,17 @@ class BlinkAITestCase(helper.SubStoryTestCase):
       self.story_cls.from_names(["language_model"], model="unknown_model")
 
   def test_story_filter_cohort_validation(self) -> None:
-    self.assertIs(self.benchmark_cls.STORY_FILTER_CLS, BlinkAIStoryFilter)
-    self.assertIn("language_model", BlinkAIStoryFilter.api_configs_help())
+    self.assertIs(self.benchmark_cls.STORY_FILTER_CLS, ChiaPerfStoryFilter)
+    self.assertIn("language_model", ChiaPerfStoryFilter.api_configs_help())
     self.assertEqual(
-      BlinkAIStoryFilter.model_choices(),
+      ChiaPerfStoryFilter.model_choices(),
       ("default", "v4", "embedding_gemma_v1", "gemma4_cpu", "speed"),
     )
     self.assertTrue(self.benchmark_cls.cli_description())
     with self.assertRaises(ValueError):
-      BlinkAIStoryFilter.parse_api_names("language_model,language_model")
+      ChiaPerfStoryFilter.parse_api_names("language_model,language_model")
     with self.assertRaises(ValueError):
-      BlinkAIStoryFilter.parse_api_names(())
+      ChiaPerfStoryFilter.parse_api_names(())
 
     compatible_filter = self.story_filter(
       ["mtp_summary", "mtp_flight"], separate=False
@@ -597,7 +597,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     benchmark = self.benchmark_cls.from_cli_args(args)
     self.assertEqual(len(benchmark.stories), 1)
     story = benchmark.stories[0]
-    assert isinstance(story, BlinkAIStory)
+    assert isinstance(story, ChiaPerfStory)
     self.assertEqual(story.model, "v4")
     flags = self.benchmark_cls.extra_flags(self.browsers[0].attributes(), story)
     self.assertIn("AIApiFoundationalModel:model_version/v4", str(flags))
@@ -643,7 +643,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     benchmark = self.benchmark_cls.from_cli_args(args)
     self.assertEqual(len(benchmark.stories), 1)
     story = benchmark.stories[0]
-    assert isinstance(story, BlinkAIStory)
+    assert isinstance(story, ChiaPerfStory)
     self.assertEqual(story.model, "gemma4_cpu")
     self.assertEqual(story.url_params["budget"], "small")
     self.assertTrue(story.test_url.endswith("&budget=small"))
@@ -698,7 +698,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     speed_benchmark = self.benchmark_cls.from_cli_args(speed_args)
     self.assertEqual(len(speed_benchmark.stories), 1)
     speed_story = speed_benchmark.stories[0]
-    assert isinstance(speed_story, BlinkAIStory)
+    assert isinstance(speed_story, ChiaPerfStory)
     self.assertEqual(speed_story.model, "speed")
     self.assertEqual(speed_story.url_params["preference"], "speed")
     self.assertTrue(speed_story.test_url.endswith("&preference=speed"))
@@ -713,7 +713,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     v4_benchmark = self.benchmark_cls.from_cli_args(v4_args)
     self.assertEqual(len(v4_benchmark.stories), 1)
     v4_story = v4_benchmark.stories[0]
-    assert isinstance(v4_story, BlinkAIStory)
+    assert isinstance(v4_story, ChiaPerfStory)
     self.assertNotIn("preference", v4_story.url_params)
     v4_flags = self.benchmark_cls.extra_flags(
       self.browsers[0].attributes(), v4_story
@@ -734,7 +734,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     teaser_bm = self.benchmark_cls.from_cli_args(teaser_args)
     self.assertEqual(len(teaser_bm.stories), 1)
     teaser_story = teaser_bm.stories[0]
-    assert isinstance(teaser_story, BlinkAIStory)
+    assert isinstance(teaser_story, ChiaPerfStory)
     self.assertEqual(teaser_story.name, "summarizer_teaser_context")
     self.assertEqual(
       teaser_story.required_features, SUMMARIZER_API.base_features
@@ -746,7 +746,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     mtp_bm = self.benchmark_cls.from_cli_args(mtp_args)
     self.assertEqual(len(mtp_bm.stories), 1)
     mtp_story = mtp_bm.stories[0]
-    assert isinstance(mtp_story, BlinkAIStory)
+    assert isinstance(mtp_story, ChiaPerfStory)
     mtp_flags = self.benchmark_cls.extra_flags(
       self.browsers[0].attributes(), mtp_story
     )
@@ -763,7 +763,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     mtp_v4_bm = self.benchmark_cls.from_cli_args(mtp_v4_args)
     self.assertEqual(len(mtp_v4_bm.stories), 1)
     mtp_v4_story = mtp_v4_bm.stories[0]
-    assert isinstance(mtp_v4_story, BlinkAIStory)
+    assert isinstance(mtp_v4_story, ChiaPerfStory)
     self.assertEqual(mtp_v4_story.model, "v4")
     self.assertEqual(
       mtp_v4_story.required_features, mtp_story.required_features
@@ -819,17 +819,17 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     self.assertEqual(len(v4_teaser_bm.stories), 1)
 
   def test_custom_api_config_and_setup_js_global(self) -> None:
-    writer_api = BlinkAIApiConfig.create(
+    writer_api = ChiaPerfApiConfig.create(
       name="writer",
       js_global="Writer",
       base_features=("AIWriterAPI",),
       default_model="v1",
       default_substories=("short", "long"),
-      models=(BlinkAIModelConfig("v1", features=("WriterModelV1",)),),
+      models=(ChiaPerfModelConfig("v1", features=("WriterModelV1",)),),
       substories=(
-        BlinkAISubstoryConfig("short", features=("FeatureA", "FeatureB")),
-        BlinkAISubstoryConfig("long", features=("FeatureB", "FeatureA")),
-        BlinkAISubstoryConfig("extra", features=("FeatureA", "FeatureB")),
+        ChiaPerfSubstoryConfig("short", features=("FeatureA", "FeatureB")),
+        ChiaPerfSubstoryConfig("long", features=("FeatureB", "FeatureA")),
+        ChiaPerfSubstoryConfig("extra", features=("FeatureA", "FeatureB")),
       ),
     )
     self.assertEqual(
@@ -845,7 +845,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
       }
     )
     with mock.patch(
-      "crossbench.benchmarks.blink_ai.config.registry.API_CONFIGS",
+      "crossbench.benchmarks.chiaperf.config.registry.API_CONFIGS",
       patched_configs,
     ):
       default_stories = self.story_cls.default(api_name="writer")
@@ -945,7 +945,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
         separate=True,
         api_names=("language_model", "writer"),
       )
-      assert isinstance(multi_filter, BlinkAIStoryFilter)
+      assert isinstance(multi_filter, ChiaPerfStoryFilter)
       from_names_stories = multi_filter.stories_from_names(
         ("language_model:mtp_summary", "writer:short")
       )
@@ -1074,13 +1074,13 @@ class BlinkAITestCase(helper.SubStoryTestCase):
     self.assertEqual(data, {"downloadTimeMs": 10.0})
 
   def test_vram_probe_config_parser(self):
-    parser = BlinkAIProbe.config_parser()
+    parser = ChiaPerfProbe.config_parser()
     probe = parser.parse({"vram_interval": "2s"})
     self.assertEqual(probe.vram_interval, dt.timedelta(seconds=2))
 
   def test_vram_probe_invalid_interval(self):
     with self.assertRaises(ValueError):
-      BlinkAIProbe(vram_interval=dt.timedelta(seconds=0.01))
+      ChiaPerfProbe(vram_interval=dt.timedelta(seconds=0.01))
 
   def test_run_with_vram(self):
     stories = self.story_cls.from_names(["language_model"])
@@ -1129,7 +1129,7 @@ class BlinkAITestCase(helper.SubStoryTestCase):
       for stat in VRAM_STAT_NAMES
       for unit in ("mb", "bytes")
     )
-    summary_file = self.out_dir / "blink_ai.json"
+    summary_file = self.out_dir / "chiaperf.json"
     self.assertTrue(summary_file.exists())
     summary_content = json.loads(summary_file.read_text())
     for browser in self.browsers:
@@ -1139,13 +1139,17 @@ class BlinkAITestCase(helper.SubStoryTestCase):
       self.assertIn("vram/peak_mb", browser_data)
 
     story_json_files = [
-      f for f in self.out_dir.glob("**/blink_ai.json") if f != summary_file
+      f for f in self.out_dir.glob("**/chiaperf.json") if f != summary_file
     ]
     self.assertTrue(len(story_json_files) > 0)
     for json_file in story_json_files:
       content = json.loads(json_file.read_text())
       for key in expected_vram_keys:
         self.assertIn(key, content)
+
+  def test_aliases_include_blink_ai(self):
+    self.assertEqual(self.benchmark_cls.NAME, "chiaperf")
+    self.assertIn("blink-ai", self.benchmark_cls.aliases())
 
 
 if __name__ == "__main__":

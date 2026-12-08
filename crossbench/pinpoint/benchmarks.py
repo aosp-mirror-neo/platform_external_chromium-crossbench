@@ -15,7 +15,9 @@ if TYPE_CHECKING:
 _BENCHMARK_BY_PINPOINT_NAME: Final[immutabledict[str, type[Benchmark]]] = (
   immutabledict(
     {
-      "blink-ai.crossbench": benchmarks.BlinkAIBenchmark,
+      # Deprecated alias kept during migration (b/593180955).
+      "blink-ai.crossbench": benchmarks.ChiaPerfBenchmark,
+      "chiaperf.crossbench": benchmarks.ChiaPerfBenchmark,
       "devtools_frontend.crossbench": benchmarks.DevToolsFrontendBenchmark,
       "embedder.crossbench": benchmarks.EmbedderBenchmark,
       "jetstream2.crossbench": benchmarks.JetStream22Benchmark,

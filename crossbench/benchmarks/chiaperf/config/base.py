@@ -16,8 +16,8 @@ DEFAULT_SUBSTORY_DURATION: Final[dt.timedelta] = dt.timedelta(seconds=100)
 
 
 @dataclasses.dataclass(frozen=True)
-class BlinkAIModelConfig(ConfigObject):
-  """Configuration for an on-device model variant used by a Blink AI API.
+class ChiaPerfModelConfig(ConfigObject):
+  """Configuration for an on-device model variant used by a ChiaPerf API.
 
   Defines the model selector name (such as 'default' or 'v4'), any Chromium
   feature flags required to activate that model variant, and any extra
@@ -25,7 +25,7 @@ class BlinkAIModelConfig(ConfigObject):
   a slow backend).
   """
 
-  # Query parameters that BlinkAIStory sets itself.
+  # Query parameters that ChiaPerfStory sets itself.
   RESERVED_URL_PARAMS: ClassVar[frozenset[str]] = frozenset(("api", "stories"))
 
   name: str
@@ -51,7 +51,7 @@ class BlinkAIModelConfig(ConfigObject):
   @classmethod
   @override
   def config_parser(cls) -> ConfigParser[Self]:
-    """Returns the ConfigParser for BlinkAIModelConfig."""
+    """Returns the ConfigParser for ChiaPerfModelConfig."""
     parser = ConfigParser(cls)
     parser.add_default_argument(
       "name",
@@ -77,7 +77,7 @@ class BlinkAIModelConfig(ConfigObject):
   @classmethod
   @override
   def parse_str(cls, value: str) -> Self:
-    """Parses a model selector string into a BlinkAIModelConfig."""
+    """Parses a model selector string into a ChiaPerfModelConfig."""
     return cls.config_parser().parse_str(value)
 
   @override
@@ -96,8 +96,8 @@ class BlinkAIModelConfig(ConfigObject):
 
 
 @dataclasses.dataclass(frozen=True)
-class BlinkAISubstoryConfig(ConfigObject):
-  """Configuration for an individual substory within a Blink AI API.
+class ChiaPerfSubstoryConfig(ConfigObject):
+  """Configuration for an individual substory within a ChiaPerf API.
 
   Specifies the substory name, optional per-substory Chromium feature flags,
   an optional default model selector override, and any incompatible model
@@ -112,7 +112,7 @@ class BlinkAISubstoryConfig(ConfigObject):
   @classmethod
   @override
   def config_parser(cls) -> ConfigParser[Self]:
-    """Returns the ConfigParser for BlinkAISubstoryConfig."""
+    """Returns the ConfigParser for ChiaPerfSubstoryConfig."""
     parser = ConfigParser(cls)
     parser.add_default_argument(
       "name",
@@ -145,7 +145,7 @@ class BlinkAISubstoryConfig(ConfigObject):
   @classmethod
   @override
   def parse_str(cls, value: str) -> Self:
-    """Parses a substory name string into a BlinkAISubstoryConfig."""
+    """Parses a substory name string into a ChiaPerfSubstoryConfig."""
     return cls.config_parser().parse_str(value)
 
   @override
@@ -165,7 +165,7 @@ class BlinkAISubstoryConfig(ConfigObject):
 
 
 @dataclasses.dataclass(frozen=True)
-class BlinkAIApiConfig(ConfigObject):
+class ChiaPerfApiConfig(ConfigObject):
   """Configuration for a Chrome Built-in AI API benchmark target.
 
   Describes the API's short identifier, JavaScript global object name,
@@ -177,10 +177,10 @@ class BlinkAIApiConfig(ConfigObject):
   base_features: tuple[str, ...] = ()
   default_model: str = "default"
   default_substories: tuple[str, ...] = ()
-  models: immutabledict[str, BlinkAIModelConfig] = dataclasses.field(
+  models: immutabledict[str, ChiaPerfModelConfig] = dataclasses.field(
     default_factory=immutabledict
   )
-  substories: immutabledict[str, BlinkAISubstoryConfig] = dataclasses.field(
+  substories: immutabledict[str, ChiaPerfSubstoryConfig] = dataclasses.field(
     default_factory=immutabledict
   )
   substory_duration: dt.timedelta = DEFAULT_SUBSTORY_DURATION
@@ -188,12 +188,12 @@ class BlinkAIApiConfig(ConfigObject):
   @classmethod
   def _normalize_models(
     cls,
-    models: Sequence[BlinkAIModelConfig]
-    | Mapping[str, BlinkAIModelConfig] = (),
-  ) -> immutabledict[str, BlinkAIModelConfig]:
+    models: Sequence[ChiaPerfModelConfig]
+    | Mapping[str, ChiaPerfModelConfig] = (),
+  ) -> immutabledict[str, ChiaPerfModelConfig]:
     if isinstance(models, Mapping):
       return immutabledict(models)
-    model_map: dict[str, BlinkAIModelConfig] = {}
+    model_map: dict[str, ChiaPerfModelConfig] = {}
     for model_cfg in models:
       if model_cfg.name in model_map:
         raise ValueError(f"Duplicate model config name: {model_cfg.name!r}")
@@ -203,12 +203,12 @@ class BlinkAIApiConfig(ConfigObject):
   @classmethod
   def _normalize_substories(
     cls,
-    substories: Sequence[BlinkAISubstoryConfig]
-    | Mapping[str, BlinkAISubstoryConfig] = (),
-  ) -> immutabledict[str, BlinkAISubstoryConfig]:
+    substories: Sequence[ChiaPerfSubstoryConfig]
+    | Mapping[str, ChiaPerfSubstoryConfig] = (),
+  ) -> immutabledict[str, ChiaPerfSubstoryConfig]:
     if isinstance(substories, Mapping):
       return immutabledict(substories)
-    substory_map: dict[str, BlinkAISubstoryConfig] = {}
+    substory_map: dict[str, ChiaPerfSubstoryConfig] = {}
     for substory_cfg in substories:
       if substory_cfg.name in substory_map:
         raise ValueError(
@@ -226,10 +226,10 @@ class BlinkAIApiConfig(ConfigObject):
     base_features: Sequence[str] = (),
     default_model: str = "default",
     default_substories: Sequence[str] = (),
-    models: Sequence[BlinkAIModelConfig]
-    | Mapping[str, BlinkAIModelConfig] = (),
-    substories: Sequence[BlinkAISubstoryConfig]
-    | Mapping[str, BlinkAISubstoryConfig] = (),
+    models: Sequence[ChiaPerfModelConfig]
+    | Mapping[str, ChiaPerfModelConfig] = (),
+    substories: Sequence[ChiaPerfSubstoryConfig]
+    | Mapping[str, ChiaPerfSubstoryConfig] = (),
     substory_duration: dt.timedelta = DEFAULT_SUBSTORY_DURATION,
   ) -> Self:
     return cls(
@@ -246,7 +246,7 @@ class BlinkAIApiConfig(ConfigObject):
   @classmethod
   @override
   def config_parser(cls) -> ConfigParser[Self]:
-    """Returns the ConfigParser for BlinkAIApiConfig."""
+    """Returns the ConfigParser for ChiaPerfApiConfig."""
     parser = ConfigParser(cls)
     parser.add_argument(
       "name",
@@ -282,17 +282,17 @@ class BlinkAIApiConfig(ConfigObject):
     )
     parser.add_argument(
       "models",
-      type=BlinkAIModelConfig,
+      type=ChiaPerfModelConfig,
       default=(),
       is_list=True,
-      help="Supported BlinkAIModelConfig variants for this API.",
+      help="Supported ChiaPerfModelConfig variants for this API.",
     )
     parser.add_argument(
       "substories",
-      type=BlinkAISubstoryConfig,
+      type=ChiaPerfSubstoryConfig,
       default=(),
       is_list=True,
-      help="Supported BlinkAISubstoryConfig entries for this API.",
+      help="Supported ChiaPerfSubstoryConfig entries for this API.",
     )
     parser.add_argument(
       "substory_duration",
@@ -305,7 +305,7 @@ class BlinkAIApiConfig(ConfigObject):
   @classmethod
   @override
   def parse_str(cls, value: str) -> Self:
-    """Parses '<name>:<js_global>' shorthand into a BlinkAIApiConfig."""
+    """Parses '<name>:<js_global>' shorthand into a ChiaPerfApiConfig."""
     value = ObjectParser.non_empty_str(value, "api_config")
     if ":" not in value:
       raise ValueError(
@@ -367,7 +367,7 @@ class BlinkAIApiConfig(ConfigObject):
     """Returns all substory names registered for this API."""
     return tuple(self.substories)
 
-  def get_model_config(self, model_name: str) -> BlinkAIModelConfig:
+  def get_model_config(self, model_name: str) -> ChiaPerfModelConfig:
     """Returns the model configuration for the given model selector name."""
     if cfg := self.models.get(model_name):
       return cfg
@@ -377,7 +377,7 @@ class BlinkAIApiConfig(ConfigObject):
       f"Available models: {available}"
     )
 
-  def get_substory_config(self, substory_name: str) -> BlinkAISubstoryConfig:
+  def get_substory_config(self, substory_name: str) -> ChiaPerfSubstoryConfig:
     """Returns the substory configuration for the given substory name."""
     if cfg := self.substories.get(substory_name):
       return cfg

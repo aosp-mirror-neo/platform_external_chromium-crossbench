@@ -5,10 +5,10 @@
 import datetime as dt
 from typing import Final
 
-from .base import BlinkAIApiConfig, BlinkAISubstoryConfig
+from .base import ChiaPerfApiConfig, ChiaPerfSubstoryConfig
 from .language_model import LANGUAGE_MODEL_API
 
-LANGUAGE_MODEL_QUALITY_API: Final[BlinkAIApiConfig] = BlinkAIApiConfig.create(
+LANGUAGE_MODEL_QUALITY_API: Final[ChiaPerfApiConfig] = ChiaPerfApiConfig.create(
   name="language_model_quality",
   js_global="LanguageModel",
   base_features=(
@@ -27,9 +27,9 @@ LANGUAGE_MODEL_QUALITY_API: Final[BlinkAIApiConfig] = BlinkAIApiConfig.create(
   ),
   models=LANGUAGE_MODEL_API.models,
   substories=(
-    BlinkAISubstoryConfig("mmlu"),
-    BlinkAISubstoryConfig("mmmu"),
-    BlinkAISubstoryConfig("librispeech"),
+    ChiaPerfSubstoryConfig("mmlu"),
+    ChiaPerfSubstoryConfig("mmmu"),
+    ChiaPerfSubstoryConfig("librispeech"),
   ),
   substory_duration=dt.timedelta(minutes=5),
 )

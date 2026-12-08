@@ -154,8 +154,8 @@ class MainCrossBenchArgumentParser(CBArgumentParser):
 
 class CrossBenchCLI:
   BENCHMARKS: tuple[BenchmarkClass, ...] = (
-    benchmarks.BlinkAIBenchmark,
     benchmarks.BrowserStartupBenchmark,
+    benchmarks.ChiaPerfBenchmark,
     benchmarks.DevToolsFrontendBenchmark,
     benchmarks.EmbedderBenchmark,
     # JetStream:

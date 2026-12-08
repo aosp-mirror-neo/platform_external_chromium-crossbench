@@ -14,9 +14,9 @@ from .language_model_quality import LANGUAGE_MODEL_QUALITY_API
 from .summarizer import SUMMARIZER_API
 
 if TYPE_CHECKING:
-  from .base import BlinkAIApiConfig
+  from .base import ChiaPerfApiConfig
 
-API_CONFIGS: Final[immutabledict[str, BlinkAIApiConfig]] = immutabledict(
+API_CONFIGS: Final[immutabledict[str, ChiaPerfApiConfig]] = immutabledict(
   {
     LANGUAGE_MODEL_API.name: LANGUAGE_MODEL_API,
     LANGUAGE_MODEL_QUALITY_API.name: LANGUAGE_MODEL_QUALITY_API,
@@ -26,18 +26,18 @@ API_CONFIGS: Final[immutabledict[str, BlinkAIApiConfig]] = immutabledict(
 )
 
 
-class BlinkAIApiRegistry:
-  """Registry of supported Blink AI API benchmark configurations."""
+class ChiaPerfApiRegistry:
+  """Registry of supported ChiaPerf API benchmark configurations."""
 
   @classmethod
-  def get(cls, api_name: str) -> BlinkAIApiConfig:
-    """Returns the registered BlinkAIApiConfig for the given API name."""
+  def get(cls, api_name: str) -> ChiaPerfApiConfig:
+    """Returns the registered ChiaPerfApiConfig for the given API name."""
     if cfg := API_CONFIGS.get(api_name):
       return cfg
     message, _ = close_matches_message(
-      api_name, API_CONFIGS.keys(), "Blink AI API"
+      api_name, API_CONFIGS.keys(), "ChiaPerf API"
     )
     raise ValueError(message)
 
 
-get_api_config = BlinkAIApiRegistry.get
+get_api_config = ChiaPerfApiRegistry.get
