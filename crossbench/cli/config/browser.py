@@ -37,6 +37,7 @@ SUPPORTED_BROWSER: Final = (
   "chrome",
   "chromium",
   "d8",
+  "dry-run",
   "edge",
   "firefox",
   "safari",
@@ -98,6 +99,10 @@ class BrowserType(StrEnumWithHelp):
     "Use the Android WebView embedder implementation.",
   )
   D8 = ("d8", "Use the d8 shell implementation.")
+  DRY_RUN = (
+    "dry-run",
+    "Use a synthetic Chrome browser for --dry-run validation.",
+  )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -432,6 +437,8 @@ class BrowserConfig(ConfigObject):
 
   @classmethod
   def _try_parse_misc_short_name(cls, identifier: str) -> pth.AnyPath | None:
+    if identifier == BrowserType.DRY_RUN.value:
+      return all_browsers.DryRunChrome.default_path()
     if identifier in ("webview", "org.chromium.webview_shell"):
       return pth.AnyPosixPath("org.chromium.webview_shell")
     if identifier == "webview_embedder":

@@ -168,6 +168,8 @@ class BaseBrowserVariantsConfig(abc.ABC):
     return len(unique_names) == len(names)
 
   def _is_valid_browser_path(self, browser_config: BrowserConfig) -> bool:
+    if self.get_browser_type(browser_config) == BrowserType.DRY_RUN:
+      return True
     if browser_config.is_remote:
       # TODO: add remote path validation
       return True
@@ -231,6 +233,8 @@ class BaseBrowserVariantsConfig(abc.ABC):
   ) -> BrowserType:
     path: pth.AnyPath = browser_config.path
     assert not isinstance(path, str), "Invalid path"
+    if path == all_browsers.DryRunChrome.default_path():
+      return BrowserType.DRY_RUN
     if not BrowserConfig.is_supported_browser_path(path):
       raise argparse.ArgumentTypeError(f"Unsupported browser path='{path}'")
     path_str = str(browser_config.path).lower()
@@ -285,6 +289,8 @@ class BaseBrowserVariantsConfig(abc.ABC):
       return all_browsers.EdgeWebDriver
     if browser_type == BrowserType.D8:
       return all_browsers.D8
+    if browser_type == BrowserType.DRY_RUN:
+      return all_browsers.DryRunChrome
     raise argparse.ArgumentTypeError(
       f"Unsupported browser type: {browser_type}"
     )

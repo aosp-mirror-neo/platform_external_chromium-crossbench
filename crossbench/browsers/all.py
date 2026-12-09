@@ -23,6 +23,7 @@ from crossbench.browsers.chromium.webdriver import (
   LocalChromiumWebDriverAndroid,
 )
 from crossbench.browsers.chromium_based.chromium_based import ChromiumBased
+from crossbench.browsers.dry_run import DryRunChrome
 from crossbench.browsers.edge.edge import Edge
 from crossbench.browsers.edge.webdriver import EdgeWebDriver
 from crossbench.browsers.firefox.firefox import Firefox
@@ -56,6 +57,7 @@ __all__ = [
   "ChromiumWebDriverChromeOsSsh",
   "ChromiumWebDriverSsh",
   "D8",
+  "DryRunChrome",
   "Edge",
   "EdgeWebDriver",
   "Firefox",
