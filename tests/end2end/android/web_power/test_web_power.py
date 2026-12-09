@@ -178,7 +178,7 @@ def _verify_power_scores(
     ),
     (
       "web-power-media-playback",
-      ["--volume=unchanged", "--no-fullscreen"],
+      ["--volume=unchanged", "--inline-ratio=1"],
       ["web-power-media-playback-youtube"],
     ),
     *(

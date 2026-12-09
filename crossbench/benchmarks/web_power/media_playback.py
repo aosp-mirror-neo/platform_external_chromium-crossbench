@@ -2,9 +2,10 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-import argparse
 import datetime as dt
 import enum
+import logging
+import time
 from typing import TYPE_CHECKING, ClassVar, Final, override
 
 from crossbench.benchmarks.web_power.base import (
@@ -18,7 +19,7 @@ from crossbench.benchmarks.web_power.volume_helper import (
   AndroidVolumeController,
   VolumeMode,
 )
-from crossbench.parse import DurationParser
+from crossbench.parse import DurationParser, NumberParser
 
 if TYPE_CHECKING:
   from crossbench.browsers.browser import Browser
@@ -40,7 +41,8 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
   DEFAULT_STATS: ClassVar[bool] = False
   DEFAULT_VOLUME: ClassVar[VolumeMode] = VolumeMode.ON
   DEFAULT_AMBIENT_MODE: ClassVar[AmbientMode] = AmbientMode.OFF
-  DEFAULT_FULLSCREEN: ClassVar[bool] = True
+  DEFAULT_INLINE_RATIO: ClassVar[float] = 0.0
+  ENABLED_INLINE_RATIO: ClassVar[float] = 0.55
 
   @classmethod
   @override
@@ -52,6 +54,11 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
   def all_story_names(cls) -> tuple[str, ...]:
     return ("youtube",)
 
+  @classmethod
+  def parse_inline_ratio(cls, value: object) -> float:
+    """Parses the fraction of playback to spend inline, between 0 and 1."""
+    return NumberParser.float_range(0.0, 1.0, name="inline-ratio")(value)
+
   def __init__(
     self,
     name_suffix: str,
@@ -61,7 +68,7 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
     stats: bool | None = None,
     volume: VolumeMode | None = None,
     ambient_mode: AmbientMode | None = None,
-    fullscreen: bool | None = None,
+    inline_ratio: float | None = None,
   ) -> None:
     self.playback_duration: Final[dt.timedelta] = _value_or(
       duration, self.DEFAULT_DURATION
@@ -74,9 +81,10 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
     self.ambient_mode: Final[AmbientMode] = _value_or(
       ambient_mode, self.DEFAULT_AMBIENT_MODE
     )
-    self.fullscreen: Final[bool] = _value_or(
-      fullscreen, self.DEFAULT_FULLSCREEN
+    self.inline_ratio: Final[float] = self.parse_inline_ratio(
+      _value_or(inline_ratio, self.DEFAULT_INLINE_RATIO)
     )
+    self.fullscreen: Final[bool] = self.inline_ratio == 0.0
 
     total_duration = (
       stabilization_time
@@ -167,6 +175,15 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
     assert isinstance(state, bool)
     return state
 
+  def _enter_fullscreen(self, run: Run, actions: Actions) -> None:
+    self._show_controls(actions)
+    selector = "document.querySelector('button[aria-label*=\"screen\"]')"
+    self._wait_js_condition(actions, f"return !!({selector});")
+    self._evaluate_with_gesture(run.browser, f"({selector}).click();")
+    # Fail loudly if the click had no effect, rather than silently measuring
+    # inline playback.
+    self._wait_js_condition(actions, "return !!document.fullscreenElement;")
+
   @override
   def setup(self, run: Run) -> None:
     if self.volume != VolumeMode.UNCHANGED:
@@ -203,10 +220,7 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
 
     if self.fullscreen:
       with run.actions("Full_Screen", verbose=True) as actions:
-        self._show_controls(actions)
-        selector = "document.querySelector('button[aria-label*=\"screen\"]')"
-        self._wait_js_condition(actions, f"return !!({selector});")
-        self._evaluate_with_gesture(run.browser, f"({selector}).click();")
+        self._enter_fullscreen(run, actions)
 
     if self.stats:
       with run.actions("Stats_For_Nerds", verbose=True) as actions:
@@ -252,7 +266,31 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
       verbose=True,
       performance_mark=WebPowerStory.MEASUREMENT_MARK,
     ) as actions:
-      actions.wait(self.playback_duration)
+      if 0.0 < self.inline_ratio < 1.0:
+        self._play_inline_then_fullscreen(run, actions)
+      else:
+        actions.wait(self.playback_duration)
+
+  def _play_inline_then_fullscreen(self, run: Run, actions: Actions) -> None:
+    inline_duration = self.playback_duration * self.inline_ratio
+    actions.wait(inline_duration)
+    # Keep the measured window at exactly playback_duration: the time it takes
+    # to enter fullscreen comes out of the fullscreen part. Convert with the
+    # same time unit as actions.wait(), unlike actions.wait_until(), which
+    # uses the timeout unit.
+    fullscreen_duration = actions.timing.timedelta(
+      self.playback_duration - inline_duration
+    )
+    fullscreen_end = time.monotonic() + fullscreen_duration.total_seconds()
+    self._enter_fullscreen(run, actions)
+    time_left = fullscreen_end - time.monotonic()
+    if time_left <= 0:
+      logging.warning(
+        "Entering fullscreen took longer than the fullscreen part (%s).",
+        fullscreen_duration,
+      )
+      return
+    actions.wait(dt.timedelta(seconds=time_left), absolute_time=True)
 
 
 class WebPowerMediaPlaybackStoryFilter(
@@ -322,10 +360,14 @@ class WebPowerMediaPlaybackBenchmark(WebPowerBenchmarkBase):
       f"(Default: {story_cls.DEFAULT_VOLUME})",
     )
     parser.add_argument(
-      "--fullscreen",
-      action=argparse.BooleanOptionalAction,
-      default=story_cls.DEFAULT_FULLSCREEN,
-      help="Enable fullscreen video playback. "
-      f"(Default: {story_cls.DEFAULT_FULLSCREEN})",
+      "--inline-ratio",
+      nargs="?",
+      const=story_cls.ENABLED_INLINE_RATIO,
+      default=story_cls.DEFAULT_INLINE_RATIO,
+      type=story_cls.parse_inline_ratio,
+      help="Fraction of playback duration to spend inline before switching "
+      "to fullscreen (0.0 = always fullscreen, 1.0 = always inline). "
+      f"Defaults to {story_cls.DEFAULT_INLINE_RATIO} when omitted, or "
+      f"{story_cls.ENABLED_INLINE_RATIO} when passed without a value.",
     )
     return parser

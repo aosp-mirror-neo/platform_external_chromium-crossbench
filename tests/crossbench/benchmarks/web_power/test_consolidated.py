@@ -326,21 +326,43 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
       if is_playback:
         self.assertEqual(flags["--autoplay-policy"], "no-user-gesture-required")
 
-  def test_kwargs_from_cli_fullscreen(self) -> None:
+  def test_kwargs_from_cli_inline_ratio(self) -> None:
     args = self.parse_args(
       "--stories=media-playback-youtube",
-      "--fullscreen",
+      "--inline-ratio",
     )
     kwargs = WebPowerBenchmark.kwargs_from_cli(args)
     story = self.extract_single_story(kwargs, WebPowerMediaPlaybackStory)
+    self.assertEqual(
+      story.inline_ratio, WebPowerMediaPlaybackStory.ENABLED_INLINE_RATIO
+    )
+    self.assertFalse(story.fullscreen)
+
+    args = self.parse_args(
+      "--stories=media-playback-youtube",
+      "--inline-ratio=0.4",
+    )
+    kwargs = WebPowerBenchmark.kwargs_from_cli(args)
+    story = self.extract_single_story(kwargs, WebPowerMediaPlaybackStory)
+    self.assertEqual(story.inline_ratio, 0.4)
+    self.assertFalse(story.fullscreen)
+
+    args = self.parse_args(
+      "--stories=media-playback-youtube",
+      "--inline-ratio=0",
+    )
+    kwargs = WebPowerBenchmark.kwargs_from_cli(args)
+    story = self.extract_single_story(kwargs, WebPowerMediaPlaybackStory)
+    self.assertEqual(story.inline_ratio, 0.0)
     self.assertTrue(story.fullscreen)
 
     args = self.parse_args(
       "--stories=media-playback-youtube",
-      "--no-fullscreen",
+      "--inline-ratio=1",
     )
     kwargs = WebPowerBenchmark.kwargs_from_cli(args)
     story = self.extract_single_story(kwargs, WebPowerMediaPlaybackStory)
+    self.assertEqual(story.inline_ratio, 1.0)
     self.assertFalse(story.fullscreen)
 
   def test_kwargs_from_cli_benchmark_version(self) -> None:
@@ -362,7 +384,7 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
       "--stats",
       "--volume=off",
       "--ambient-mode=on",
-      "--no-fullscreen",
+      "--inline-ratio=1",
     )
     benchmark = WebPowerBenchmark.from_cli_args(args)
     stories = benchmark.stories
@@ -392,6 +414,7 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
     self.assertTrue(stories[3].stats)
     self.assertEqual(stories[3].volume, VolumeMode.OFF)
     self.assertEqual(stories[3].ambient_mode, AmbientMode.ON)
+    self.assertEqual(stories[3].inline_ratio, 1.0)
     self.assertFalse(stories[3].fullscreen)
 
 

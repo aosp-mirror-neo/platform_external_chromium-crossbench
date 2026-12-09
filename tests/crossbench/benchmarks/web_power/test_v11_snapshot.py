@@ -524,6 +524,7 @@ def _media_actions(
         *_show_controls(controls_hidden),
         _wait_js(f"return !!({_SCREEN});"),
         ("gesture", f"({_SCREEN}).click();"),
+        _wait_js("return !!document.fullscreenElement;"),
       ),
     ),
     (
