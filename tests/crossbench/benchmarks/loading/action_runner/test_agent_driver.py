@@ -8,9 +8,11 @@ import pathlib
 from typing import TYPE_CHECKING, cast
 from unittest.mock import MagicMock, patch
 
+from crossbench.action_runner.action.action import Action
 from crossbench.action_runner.action.agent import AgentAction
 from crossbench.action_runner.action.click import ClickAction
 from crossbench.action_runner.action.mouse_move import MouseMoveAction
+from crossbench.action_runner.action.position import SelectorConfig
 from crossbench.action_runner.action.scroll import ScrollAction
 from crossbench.action_runner.action.swipe import SwipeAction
 from crossbench.action_runner.action.text_input import TextInputAction
@@ -879,6 +881,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     self.assertIn("Default client prompt", rendered_instruction)
     self.assertNotIn("$prompt", rendered_instruction)
     self.assertIn('{"action": "click"', rendered_instruction)
+    self.assertIn('{"action": "scroll"', rendered_instruction)
 
     self.mock_run.story_secrets = Secrets.parse({"ai": "secret-ai-key"})
     driver_with_key = AgentDriver(self.action_runner, self.mock_run, action)
@@ -1251,6 +1254,76 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     third_turn_prompt = mock_client.send_turn.call_args_list[2].args[0]
     self.assertIn("2 consecutive idle/wait turns", third_turn_prompt)
     self.assertIn("set 'done': true", third_turn_prompt)
+
+  def test_execute_scroll_selector_config_replay(self) -> None:
+    mock_client = MagicMock(spec=LlmConversationClient)
+    mock_client.send_turn.side_effect = [
+      AgentTurnResponse.parse(
+        {
+          "observation": "Container visible",
+          "thought": "Scroll container",
+          "done": False,
+          "actions": [
+            {
+              "action": "scroll",
+              "source": "touch",
+              "distance": 600,
+              "duration": "500ms",
+              "selector": {
+                "selector": "#container",
+                "scroll_into_view": True,
+                "wait": True,
+                "required": False,
+              },
+            }
+          ],
+        }
+      ),
+      AgentTurnResponse.parse(
+        {
+          "observation": "Scrolled",
+          "thought": "Done",
+          "done": True,
+          "actions": [],
+        }
+      ),
+    ]
+    action = AgentAction.parse_dict(
+      {
+        "action": "agent",
+        "prompt": "Scroll container",
+        "max_steps": 2,
+        "duration": "1m",
+        "settle_delay": "0s",
+      }
+    )
+    driver = AgentDriver(
+      self.action_runner,
+      self.mock_run,
+      action,
+      client=mock_client,
+    )
+    with patch.object(self.action_runner, "scroll") as mock_scroll:
+      driver.execute()
+
+    expected_selector = SelectorConfig(
+      selector="#container",
+      required=False,
+      scroll_into_view=True,
+      wait=True,
+    )
+    mock_scroll.assert_called_once()
+    executed_action = mock_scroll.call_args.args[0]
+    self.assertIsInstance(executed_action, ScrollAction)
+    self.assertEqual(executed_action.selector, expected_selector)
+    self.assertFalse(executed_action.required)
+
+    replay_data = json.loads(
+      (driver.episode_dir / "replay_actions.hjson").read_text(encoding="utf-8")
+    )
+    self.assertEqual(len(replay_data["actions"]), 1)
+    replayed = Action.parse_dict(replay_data["actions"][0])
+    self.assertEqual(replayed, executed_action)
 
 
 if __name__ == "__main__":

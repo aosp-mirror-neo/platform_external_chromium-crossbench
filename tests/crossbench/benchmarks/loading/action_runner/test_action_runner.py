@@ -16,7 +16,10 @@ from crossbench.action_runner.action.close_app import CloseAppAction
 from crossbench.action_runner.action.enums import ButtonClick, ScrollMode
 from crossbench.action_runner.action.launch_app import LaunchAppAction
 from crossbench.action_runner.action.mouse_move import MouseMoveAction
-from crossbench.action_runner.action.position import PositionConfig
+from crossbench.action_runner.action.position import (
+  PositionConfig,
+  SelectorConfig,
+)
 from crossbench.action_runner.action.probe import ProbeAction
 from crossbench.action_runner.action.raw_input import RawInputAction
 from crossbench.action_runner.action.scroll import ScrollAction
@@ -146,6 +149,100 @@ class BaseActionRunnerTestCase(unittest.TestCase):
         call(action),
       ]
     )
+
+  def test_wait_for_element_impl_str_selector(self):
+    mock_run = MagicMock(name="Mock Run")
+    action_runner = ActionRunner(mock_run)
+    mock_actions = MagicMock(name="Mock Actions")
+    mock_actions.wait_js_condition.side_effect = TimeoutError(
+      "Element timed out"
+    )
+
+    # Default required for str is True
+    with self.assertRaises(TimeoutError):
+      action_runner.wait_for_element_impl(
+        mock_actions, selector="#target", timeout=dt.timedelta(seconds=5)
+      )
+
+    # Explicit required=False for str does not raise
+    action_runner.wait_for_element_impl(
+      mock_actions,
+      selector="#target",
+      timeout=dt.timedelta(seconds=5),
+      required=False,
+    )
+
+  def test_wait_for_selector_impl(self):
+    mock_run = MagicMock(name="Mock Run")
+    action_runner = ActionRunner(mock_run)
+    mock_actions = MagicMock(name="Mock Actions")
+
+    selector_config = SelectorConfig(
+      selector="#target", scroll_into_view=True, required=False, wait=True
+    )
+    action_runner._wait_for_selector_impl(
+      mock_actions, selector=selector_config, timeout=dt.timedelta(seconds=5)
+    )
+
+    mock_actions.wait_js_condition.assert_called_once()
+    args, kwargs = mock_actions.wait_js_condition.call_args
+    self.assertEqual(
+      kwargs["arguments"],
+      (
+        {
+          "selector": "#target",
+          "scrollIntoView": True,
+          "checkRect": False,
+        },
+      ),
+    )
+    self.assertEqual(kwargs["timeout"], dt.timedelta(seconds=5))
+
+  def test_wait_for_selector_impl_no_wait(self):
+    mock_run = MagicMock(name="Mock Run")
+    action_runner = ActionRunner(mock_run)
+    mock_actions = MagicMock(name="Mock Actions")
+
+    selector_config = SelectorConfig(
+      selector="#target", scroll_into_view=True, required=True, wait=False
+    )
+    action_runner._wait_for_selector_impl(
+      mock_actions, selector=selector_config, timeout=dt.timedelta(seconds=5)
+    )
+
+    mock_actions.wait_js_condition.assert_not_called()
+
+  def test_wait_for_selector_impl_timeout_required_false(self):
+    mock_run = MagicMock(name="Mock Run")
+    action_runner = ActionRunner(mock_run)
+    mock_actions = MagicMock(name="Mock Actions")
+    mock_actions.wait_js_condition.side_effect = TimeoutError(
+      "Element timed out"
+    )
+
+    selector_config = SelectorConfig(
+      selector="#target", scroll_into_view=False, required=False, wait=True
+    )
+    # Should not raise TimeoutError because required=False
+    action_runner._wait_for_selector_impl(
+      mock_actions, selector=selector_config, timeout=dt.timedelta(seconds=5)
+    )
+
+  def test_wait_for_selector_impl_timeout_required_true(self):
+    mock_run = MagicMock(name="Mock Run")
+    action_runner = ActionRunner(mock_run)
+    mock_actions = MagicMock(name="Mock Actions")
+    mock_actions.wait_js_condition.side_effect = TimeoutError(
+      "Element timed out"
+    )
+
+    selector_config = SelectorConfig(
+      selector="#target", scroll_into_view=False, required=True, wait=True
+    )
+    with self.assertRaises(TimeoutError):
+      action_runner._wait_for_selector_impl(
+        mock_actions, selector=selector_config, timeout=dt.timedelta(seconds=5)
+      )
 
 
 class DefaultActionRunnerTestCase(ActionRunnerTestCase):
@@ -1440,6 +1537,130 @@ class ActionRunnerInputTestCase(ActionRunnerTestCase):
     with mock.patch("crossbench.action_runner.action_runner.time") as mock_time:
       mock_time.time.side_effect = [0.0, 1.0]
       self.run_action(scroll_action)
+
+  def test_scroll_js_selector_config(self) -> None:
+    scroll_action = ScrollAction.create(
+      InputSource.JS,
+      distance=100,
+      duration=dt.timedelta(seconds=1),
+      selector=SelectorConfig(
+        selector="div#content", scroll_into_view=True, wait=True, required=True
+      ),
+    )
+    self.browser.expect_js(
+      expected_js=JsInvocation(
+        result={
+          "count": 1,
+          "scrollTop": 50,
+        },
+        arguments=[
+          {
+            "selector": "div#content",
+            "scrollIntoView": True,
+          }
+        ],
+      )
+    )
+    self.browser.expect_js(
+      expected_js=JsInvocation(
+        result={"count": 1},
+        arguments=[
+          {
+            "selector": "div#content",
+            "scrollTo": 150,
+          }
+        ],
+      )
+    )
+    with (
+      mock.patch.object(
+        self.action_runner, "_wait_for_selector_impl"
+      ) as mock_wait,
+      mock.patch("crossbench.action_runner.action_runner.time") as mock_time,
+    ):
+      mock_time.time.side_effect = [0.0, 1.0]
+      self.run_action(scroll_action)
+    mock_wait.assert_called_once()
+
+  def test_scroll_js_selector_not_found_required_raises(self) -> None:
+    scroll_action = ScrollAction.create(
+      InputSource.JS,
+      distance=100,
+      duration=dt.timedelta(seconds=1),
+      selector=SelectorConfig(
+        selector="div#missing",
+        scroll_into_view=False,
+        wait=False,
+        required=True,
+      ),
+    )
+    self.browser.expect_js(expected_js=JsInvocation(result={"count": 0}))
+    with self.assertRaisesRegex(ElementNotFoundError, "div#missing"):
+      self.run_action(scroll_action)
+
+  def test_scroll_js_selector_not_found_not_required_success(self) -> None:
+    scroll_action = ScrollAction.create(
+      InputSource.JS,
+      distance=100,
+      duration=dt.timedelta(seconds=1),
+      selector=SelectorConfig(
+        selector="div#missing",
+        scroll_into_view=False,
+        wait=False,
+        required=False,
+      ),
+    )
+    self.browser.expect_js(expected_js=JsInvocation(result={"count": 0}))
+    self.run_action(scroll_action)
+
+  def test_scroll_touch_selector_config_wait_and_scroll_into_view(self) -> None:
+    scroll_action = ScrollAction.create(
+      InputSource.TOUCH,
+      distance=10,
+      selector=SelectorConfig(
+        selector="div#scrollable",
+        scroll_into_view=True,
+        wait=True,
+        required=True,
+      ),
+      duration=dt.timedelta(milliseconds=50),
+    )
+    self.browser.expect_js(
+      expected_js=JsInvocation(
+        result={
+          "count": 1,
+          "device_pixel_ratio": 1,
+          "window_outer_width": 1920,
+          "window_outer_height": 1080,
+          "window_inner_width": 1920,
+          "window_inner_height": 1080,
+          "screen_width": 1920,
+          "screen_height": 1080,
+          "screen_avail_width": 1920,
+          "screen_avail_height": 1080,
+          "window_offset_x": 0,
+          "window_offset_y": 0,
+          "element_rect": {
+            "left": 10,
+            "top": 10,
+            "width": 80,
+            "height": 80,
+          },
+        },
+        arguments=[
+          {
+            "selector": "div#scrollable",
+            "scrollIntoView": True,
+          }
+        ],
+      )
+    )
+    with mock.patch.object(
+      self.action_runner, "_wait_for_selector_impl"
+    ) as mock_wait:
+      self.run_action(scroll_action)
+    mock_wait.assert_called_once()
+    self.inject_events_mock.assert_called_once()
 
   def test_launch_app(self) -> None:
     launch_action = LaunchAppAction(component="com.android.settings/.Settings")

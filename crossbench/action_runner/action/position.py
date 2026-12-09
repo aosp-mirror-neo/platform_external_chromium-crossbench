@@ -76,6 +76,14 @@ class SelectorConfig(ConfigObject):
     parser.add_argument("wait", type=ObjectParser.bool, default=False)
     return parser
 
+  def to_json(self) -> JsonDict:
+    return {
+      "required": self.required,
+      "scroll_into_view": self.scroll_into_view,
+      "selector": self.selector,
+      "wait": self.wait,
+    }
+
 
 @dataclasses.dataclass(frozen=True)
 class UiSelectorConfig(ConfigObject):
@@ -234,12 +242,7 @@ class PositionConfig(ConfigObject):
     if coordinates := self.coordinates:
       return {"x": coordinates.x, "y": coordinates.y}
     if selector := self.selector:
-      return {
-        "required": selector.required,
-        "scroll_into_view": selector.scroll_into_view,
-        "selector": selector.selector,
-        "wait": selector.wait,
-      }
+      return selector.to_json()
     if ui_selector := self.ui_selector:
       return ui_selector.to_json()
     raise ValueError(

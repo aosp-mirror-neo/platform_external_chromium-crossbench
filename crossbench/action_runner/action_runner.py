@@ -371,13 +371,9 @@ class ActionRunner:
       raise RuntimeError("Missing selector")
 
     with self.actions("ClickAction", measure=False) as actions:
-      if selector_config.wait:
-        self.wait_for_element_impl(
-          actions,
-          selector=selector_config.selector,
-          timeout=action.timeout,
-          required=selector_config.required,
-        )
+      self._wait_for_selector_impl(
+        actions, selector_config, timeout=action.timeout
+      )
       res: SelectElementResult = self._select_element(
         actions,
         selector=selector_config.selector,
@@ -467,15 +463,12 @@ class ActionRunner:
     action: i_action.ClickAction,
     selector_config: SelectorConfig,
   ) -> Point | None:
-    if selector_config.wait:
-      self.wait_for_element_impl(
-        actions,
-        selector=selector_config.selector,
-        timeout=action.timeout,
-        scroll_into_view=selector_config.scroll_into_view,
-        check_element_rect=True,
-        required=selector_config.required,
-      )
+    self._wait_for_selector_impl(
+      actions,
+      selector=selector_config,
+      timeout=action.timeout,
+      check_element_rect=True,
+    )
 
     viewport_info = self._get_viewport_info(
       actions, selector_config.selector, selector_config.scroll_into_view
@@ -548,13 +541,9 @@ class ActionRunner:
       raise RuntimeError("Missing selector")
 
     with self.actions("ClickAction (Driver)", measure=False) as actions:
-      if selector_config.wait:
-        self.wait_for_element_impl(
-          actions,
-          selector=selector_config.selector,
-          timeout=action.timeout,
-          required=selector_config.required,
-        )
+      self._wait_for_selector_impl(
+        actions, selector_config, timeout=action.timeout
+      )
 
       self.browser.trusted_click(selector_config.selector)
 
@@ -565,13 +554,23 @@ class ActionRunner:
 
   def scroll_js(self, action: i_action.ScrollAction) -> None:
     with self.actions("ScrollAction", measure=False) as actions:
+      selector: str | None = None
+      scroll_into_view: bool | None = None
+      if selector_config := action.selector:
+        self._wait_for_selector_impl(
+          actions, selector_config, timeout=action.timeout
+        )
+        selector = selector_config.selector
+        if selector_config.scroll_into_view:
+          scroll_into_view = True
+
       res: SelectElementResult = self._select_element(
-        actions, selector=action.selector
+        actions, selector=selector, scroll_into_view=scroll_into_view
       )
 
       if not res["count"]:
         if action.required:
-          raise ElementNotFoundError(action.selector or "")
+          raise ElementNotFoundError(selector or "")
         return
 
       initial_scroll_y = res["scrollTop"]
@@ -587,18 +586,28 @@ class ActionRunner:
         if time_delta >= duration_s:
           break
         scroll_y = initial_scroll_y + time_delta / duration_s * distance
-        self._select_element(
-          actions, selector=action.selector, scroll_to=scroll_y
-        )
+        self._select_element(actions, selector=selector, scroll_to=scroll_y)
         actions.wait(0.2)
       scroll_y = initial_scroll_y + distance
-      self._select_element(
-        actions, selector=action.selector, scroll_to=scroll_y
-      )
+      self._select_element(actions, selector=selector, scroll_to=scroll_y)
 
   def scroll_touch(self, action: i_action.ScrollAction) -> None:
     with self.actions("ScrollAction", measure=False) as actions:
-      viewport_info = self._get_viewport_info(actions, action.selector)
+      selector: str | None = None
+      scroll_into_view: bool = False
+      if selector_config := action.selector:
+        self._wait_for_selector_impl(
+          actions,
+          selector=selector_config,
+          timeout=action.timeout,
+          check_element_rect=True,
+        )
+        selector = selector_config.selector
+        scroll_into_view = selector_config.scroll_into_view
+
+      viewport_info = self._get_viewport_info(
+        actions, selector, scroll_into_view
+      )
       scroll_area = self._get_scroll_area(viewport_info, action)
       if not scroll_area:
         return
@@ -675,12 +684,12 @@ class ActionRunner:
   def _get_scroll_area(
     self, viewport_info: ViewportInfo, action: i_action.ScrollAction
   ) -> DisplayRectangle | None:
-    if not action.selector:
+    if not (selector_config := action.selector):
       return viewport_info.browser_viewable
     if element_rect := viewport_info.element_rect:
       return element_rect
     if action.required:
-      raise ElementNotFoundError(action.selector)
+      raise ElementNotFoundError(selector_config.selector)
     return None
 
   def text_input_js(self, action: i_action.TextInputAction) -> None:
@@ -998,6 +1007,28 @@ class ActionRunner:
         timeout=action.timeout,
         check_element_rect=action.check_rect,
       )
+
+  def _wait_for_selector_impl(
+    self,
+    actions: Actions,
+    selector: SelectorConfig,
+    timeout: dt.timedelta,
+    expected_count: int = 1,
+    or_more: bool = False,
+    check_element_rect: bool = False,
+  ) -> None:
+    if not selector.wait:
+      return
+    self.wait_for_element_impl(
+      actions=actions,
+      selector=selector.selector,
+      timeout=timeout,
+      expected_count=expected_count,
+      or_more=or_more,
+      scroll_into_view=selector.scroll_into_view,
+      check_element_rect=check_element_rect,
+      required=selector.required,
+    )
 
   def wait_for_ready_state(
     self, action: i_action.WaitForReadyStateAction

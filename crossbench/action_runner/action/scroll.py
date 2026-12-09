@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, ClassVar, Self, override
 from crossbench.action_runner.action.action_type import ActionType
 from crossbench.action_runner.action.base_input_source import InputSourceAction
 from crossbench.action_runner.action.enums import ScrollMode
+from crossbench.action_runner.action.position import SelectorConfig
 from crossbench.benchmarks.loading.input_source import InputSource
 from crossbench.parse import DurationParser, NumberParser, ObjectParser
 
@@ -25,14 +26,36 @@ class ScrollAction(InputSourceAction):
   TYPE: ClassVar[ActionType] = ActionType.SCROLL
 
   distance: float = 500.0
-  selector: str | None = None
-  required: bool = False
+  selector: SelectorConfig | None = None
   settle_duration: dt.timedelta = dt.timedelta()
   scroll_mode: ScrollMode = ScrollMode.LINEAR
   # Overrides BaseDurationAction.duration:
   duration: dt.timedelta = dataclasses.field(
     default=DEFAULT_DURATION, kw_only=True
   )
+
+  @classmethod
+  @override
+  def create(
+    cls: type[Self],
+    *args: object,
+    selector: object = None,
+    required: bool | None = None,
+    **kwargs: object,
+  ) -> Self:
+    kwargs.setdefault("duration", cls.DEFAULT_DURATION)
+    parsed_selector: SelectorConfig | None = None
+    if selector is not None:
+      parsed_selector = SelectorConfig.parse(selector)
+      if required is not None:
+        parsed_selector = dataclasses.replace(
+          parsed_selector, required=required
+        )
+    elif required is not None:
+      raise ValueError(
+        "'required' can only be used when a selector is specified"
+      )
+    return super().create(*args, selector=parsed_selector, **kwargs)
 
   @classmethod
   @override
@@ -45,8 +68,10 @@ class ScrollAction(InputSourceAction):
       type=DurationParser.positive_duration,
       default=cls.DEFAULT_DURATION,
     )
-    parser.add_argument("selector", type=ObjectParser.non_empty_str)
-    parser.add_argument("required", type=ObjectParser.bool, default=False)
+    parser.add_argument("selector", type=SelectorConfig, required=False)
+    parser.add_argument(
+      "required", type=ObjectParser.bool, required=False, default=None
+    )
     parser.add_argument(
       "settle_duration",
       type=DurationParser.positive_or_zero_duration,
@@ -57,6 +82,12 @@ class ScrollAction(InputSourceAction):
     )
     return parser
 
+  @property
+  def required(self) -> bool:
+    if selector := self.selector:
+      return selector.required
+    return False
+
   @override
   def run_with(self, action_runner: ActionRunner) -> None:
     action_runner.scroll(self)
@@ -66,11 +97,6 @@ class ScrollAction(InputSourceAction):
     super().validate()
     if not self.distance:
       raise ValueError(f"{self}.distance is not provided")
-
-    if self.required and not self.selector:
-      raise ValueError(
-        "'required' can only be used when a selector is specified"
-      )
 
     if self.settle_duration < dt.timedelta():
       raise ValueError(
@@ -94,10 +120,8 @@ class ScrollAction(InputSourceAction):
   def to_json(self) -> JsonDict:
     details = super().to_json()
     details["distance"] = self.distance
-    if self.selector:
-      details["selector"] = self.selector
-    if self.required:
-      details["required"] = self.required
+    if selector := self.selector:
+      details["selector"] = selector.to_json()
     if self.settle_duration:
       details["settle_duration"] = self.settle_duration.total_seconds()
     if self.scroll_mode is not ScrollMode.LINEAR:

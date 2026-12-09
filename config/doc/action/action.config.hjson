@@ -36,6 +36,17 @@
       }
       {
         "action": "scroll"
+        "distance": 1000
+        "duration": "2s"
+        "selector": {
+          "selector": "#my-scrolling-element"
+          "required": false
+          "scroll_into_view": true
+          "wait": true
+        }
+      }
+      {
+        "action": "scroll"
         "source": "touch"
         "distance": 1000
         "duration": "750ms"

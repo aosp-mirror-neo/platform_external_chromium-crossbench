@@ -50,6 +50,10 @@ Supported Crossbench action objects in the "actions" array:
 6. Scroll inside web browser content (only works when the browser is running;
    use "swipe" on native OS screens):
    {"action": "scroll", "source": "touch", "distance": 600, "duration": "500ms"}
+   (optional "selector" string or SelectorConfig object targets a DOM element:
+   {"action": "scroll", "source": "touch", "distance": 600, "duration": "500ms",
+    "selector": {"selector": "#container", "scroll_into_view": true,
+                 "wait": true, "required": false}})
 7. Type text or send a key event (type 1-2 sentences at a time and set a
    realistic "duration" of ~100ms per character so keystrokes are not dropped;
    use "repeat" to repeat text or press a key multiple times, e.g. to clear

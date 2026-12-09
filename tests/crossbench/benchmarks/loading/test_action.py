@@ -352,7 +352,6 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
       "duration": "34s",
       "source": "js",
       "selector": "#button",
-      "required": "true",
     }
     action = ScrollAction.parse_dict(config_dict)
 
@@ -362,7 +361,11 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
     self.assertEqual(action.distance, 123)
     self.assertEqual(action.input_source, InputSource.JS)
     self.assertTrue(action.required)
-    self.assertEqual(action.selector, "#button")
+    self.assertIsNotNone(action.selector)
+    self.assertEqual(action.selector.selector, "#button")
+    self.assertTrue(action.selector.required)
+    self.assertFalse(action.selector.scroll_into_view)
+    self.assertFalse(action.selector.wait)
     self.assertTrue(action.has_timeout)
     action.validate()
 
@@ -407,11 +410,73 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
       "action": "scroll",
       "required": "true",
     }
-
     with self.assertRaises(ValueError) as cm:
       ScrollAction.parse_dict(config_dict)
-
     self.assertIn("required", str(cm.exception))
+
+  def test_parse_scroll_selector_config_dict(self):
+    config_dict: dict[str, object] = {
+      "action": "scroll",
+      "distance": "200",
+      "selector": {
+        "selector": "#content",
+        "required": False,
+        "scroll_into_view": True,
+        "wait": True,
+      },
+    }
+    action = ScrollAction.parse_dict(config_dict)
+    self.assertEqual(action.TYPE, ActionType.SCROLL)
+    self.assertEqual(action.distance, 200)
+    self.assertFalse(action.required)
+    self.assertIsNotNone(action.selector)
+    self.assertEqual(action.selector.selector, "#content")
+    self.assertFalse(action.selector.required)
+    self.assertTrue(action.selector.scroll_into_view)
+    self.assertTrue(action.selector.wait)
+    action.validate()
+
+    action_2 = ScrollAction.parse_dict(dict(action.to_json()))
+    self.assertEqual(action, action_2)
+    action_2.validate()
+
+  def test_scroll_create_selector_config(self):
+    selector = SelectorConfig(
+      selector="#box", required=True, scroll_into_view=True, wait=True
+    )
+    action = ScrollAction.create(selector=selector)
+    self.assertEqual(action.selector, selector)
+    self.assertTrue(action.required)
+
+    action_override = ScrollAction.create(selector="#box", required=False)
+    self.assertEqual(
+      action_override.selector,
+      SelectorConfig(
+        selector="#box", required=False, scroll_into_view=False, wait=False
+      ),
+    )
+    self.assertFalse(action_override.required)
+
+    with self.assertRaisesRegex(ValueError, "required"):
+      ScrollAction.create(required=True)
+
+  def test_parse_scroll_selector_required_override(self):
+    for required in (False, True):
+      with self.subTest(required=required):
+        action = ScrollAction.parse_dict(
+          {
+            "action": "scroll",
+            "selector": "#button",
+            "required": required,
+          }
+        )
+        self.assertEqual(action.required, required)
+        self.assertIsNotNone(action.selector)
+        self.assertEqual(action.selector.selector, "#button")
+        self.assertEqual(action.selector.required, required)
+        action.validate()
+        action_2 = ScrollAction.parse_dict(dict(action.to_json()))
+        self.assertEqual(action, action_2)
 
   def test_scroll_invalid_distance(self):
     with self.assertRaises(ValueError) as cm:
