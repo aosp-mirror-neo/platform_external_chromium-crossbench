@@ -358,6 +358,10 @@ class IOSPlatform(RemotePlatformMixin, Platform):
         payload_url=payload_url,
       )
       return
+    if self._is_device_locked():
+      raise RuntimeError(
+        f"Device {self.udid} is locked. Unlock the device and retry."
+      )
     cmd: ListCmdArgs = [
       "xcrun",
       "devicectl",
@@ -380,6 +384,25 @@ class IOSPlatform(RemotePlatformMixin, Platform):
       cmd.extend(("--payload-url", payload_url))
     cmd.append(component)
     self.host_platform.sh(*cmd)
+
+  def _is_device_locked(self) -> bool:
+    assert not self.is_simulator, (
+      "lockState check is only supported on physical iOS devices"
+    )
+    with self.host_platform.NamedTemporaryFile(suffix=".json") as tmp_file_path:
+      self.host_platform.sh_stdout(
+        "xcrun",
+        "devicectl",
+        "device",
+        "info",
+        "lockState",
+        "--device",
+        self.udid,
+        f"--json-output={tmp_file_path}",
+      )
+      data = json.loads(self.host_platform.read_text(tmp_file_path))
+    result = data["result"]
+    return bool(result["passcodeRequired"] or not result["unlockedSinceBoot"])
 
   def _launch_simulator_app(
     self,

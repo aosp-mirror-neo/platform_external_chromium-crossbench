@@ -24,7 +24,11 @@ from tests import test_helper
 from tests.crossbench.base import CrossbenchFakeFsTestCase
 from tests.crossbench.browsers.test_webdriver import FakeWebDriver
 from tests.crossbench.mock_helper import MacOsMockPlatform
-from tests.crossbench.plt.test_ios import DEVICES_SINGLE, SIMULATORS_SAMPLE
+from tests.crossbench.plt.test_ios import (
+  DEVICES_SINGLE,
+  SIMULATORS_SAMPLE,
+  expect_devicectl_lock_state,
+)
 
 
 class SafariIosBrowserTestCase(CrossbenchFakeFsTestCase):
@@ -189,6 +193,9 @@ class SafariIosBrowserTestCase(CrossbenchFakeFsTestCase):
     mock_wda.launch_app.assert_not_called()
     self.assertTrue(browser.is_running)
 
+    expect_devicectl_lock_state(
+      self.fs, self.host_platform, "00001111-11AA22BB33DD"
+    )
     self.host_platform.expect_sh(
       "xcrun",
       "devicectl",

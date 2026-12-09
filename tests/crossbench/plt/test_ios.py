@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from typing import Final, override
 
-from pyfakefs.fake_filesystem import OSType
+from pyfakefs.fake_filesystem import FakeFilesystem, OSType
 
 from crossbench import path as pth
 from crossbench.helper.size import Size
@@ -37,7 +37,7 @@ from crossbench.plt.wda import (
   WDAError,
 )
 from tests import test_helper
-from tests.crossbench.mock_helper import MacOsMockPlatform
+from tests.crossbench.mock_helper import MacOsMockPlatform, MockPlatformMixin
 from tests.crossbench.plt.helper import BaseMockPlatformTestCase
 
 DEVICES_SINGLE: Final = {
@@ -153,6 +153,39 @@ SIMULATORS_SAMPLE: Final = {
 }
 
 
+def expect_devicectl_lock_state(
+  fs: FakeFilesystem,
+  host_platform: MockPlatformMixin,
+  udid: str,
+  passcode_required: bool = False,
+  unlocked_since_boot: bool = True,
+) -> None:
+  if fs.exists("/devicectl_output.json"):
+    fs.remove_object("/devicectl_output.json")
+  fs.create_file(
+    "/devicectl_output.json",
+    contents=json.dumps(
+      {
+        "result": {
+          "passcodeRequired": passcode_required,
+          "unlockedSinceBoot": unlocked_since_boot,
+        }
+      }
+    ),
+  )
+  host_platform.expect_sh(
+    "xcrun",
+    "devicectl",
+    "device",
+    "info",
+    "lockState",
+    "--device",
+    udid,
+    "--json-output=/devicectl_output.json",
+    result="",
+  )
+
+
 class BaseIOsMockPlatformTestCase(BaseMockPlatformTestCase):
   platform: IOSPlatform
   SAFARI_PATH = "/Applications/Safari.app"
@@ -219,6 +252,7 @@ class BaseIOsMockPlatformTestCase(BaseMockPlatformTestCase):
 
   def test_open_url_in_app(self):
     platform = self.setup_platform()
+    self.expect_lock_state(platform.udid)
     self.host_platform.expect_sh(
       "xcrun",
       "devicectl",
@@ -241,6 +275,40 @@ class BaseIOsMockPlatformTestCase(BaseMockPlatformTestCase):
       platform.open_url_in_app("com.example.browser", "ftp://example.com")
     with self.assertRaises(argparse.ArgumentTypeError):
       platform.open_url_in_app("com.example.browser", "not-a-url")
+
+  def expect_lock_state(
+    self,
+    udid: str,
+    passcode_required: bool = False,
+    unlocked_since_boot: bool = True,
+  ) -> None:
+    expect_devicectl_lock_state(
+      self.fs,
+      self.host_platform,
+      udid,
+      passcode_required=passcode_required,
+      unlocked_since_boot=unlocked_since_boot,
+    )
+
+  def test_launch_app_locked_device_raises_clear_error(self) -> None:
+    platform = self.setup_platform()
+    self.expect_lock_state(platform.udid, passcode_required=True)
+
+    with self.assertRaisesRegex(
+      RuntimeError, f"Device {platform.udid} is locked"
+    ):
+      platform.launch_app("com.apple.mobilesafari")
+
+  def test_launch_app_not_unlocked_since_boot_raises_clear_error(self) -> None:
+    platform = self.setup_platform()
+    self.expect_lock_state(
+      platform.udid, passcode_required=False, unlocked_since_boot=False
+    )
+
+    with self.assertRaisesRegex(
+      RuntimeError, f"Device {platform.udid} is locked"
+    ):
+      platform.launch_app("com.apple.mobilesafari")
 
 
 class IOsMockPlatformTestCase(BaseIOsMockPlatformTestCase):
@@ -602,6 +670,7 @@ class IOsMockPlatformTestCase(BaseIOsMockPlatformTestCase):
   def test_launch_app_default(self):
     self.expect_startup_devices(DEVICES_MULTIPLE)
     platform_a = IOSPlatform(self.host_platform, "iPhone Pro")
+    self.expect_lock_state("00002222-11AA22BB33DD")
     self.host_platform.expect_sh(
       "xcrun",
       "devicectl",
@@ -619,6 +688,7 @@ class IOsMockPlatformTestCase(BaseIOsMockPlatformTestCase):
   def test_launch_app_with_env_vars_and_payload_url(self):
     self.expect_startup_devices(DEVICES_MULTIPLE)
     platform_a = IOSPlatform(self.host_platform, "iPhone Pro")
+    self.expect_lock_state("00002222-11AA22BB33DD")
     env_vars = {
       "JSC_useBaselineJIT": "false",
       "__XPC_JSC_useBaselineJIT": "false",
