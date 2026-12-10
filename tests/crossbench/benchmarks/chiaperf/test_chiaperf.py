@@ -707,7 +707,7 @@ class ChiaPerfTestCase(helper.SubStoryTestCase):
     )
     self.assertIn("AISummarizationAPI", str(speed_flags))
     self.assertIn("AISummarizationPerformancePreference", str(speed_flags))
-    self.assertIn("OptimizationGuideManifestBroker", str(speed_flags))
+    self.assertNotIn("OptimizationGuideManifestBroker", str(speed_flags))
 
     v4_args = self.parse_args("--api=summarizer", "--model=v4")
     v4_benchmark = self.benchmark_cls.from_cli_args(v4_args)
@@ -719,8 +719,8 @@ class ChiaPerfTestCase(helper.SubStoryTestCase):
       self.browsers[0].attributes(), v4_story
     )
     self.assertIn("OnDeviceModelConversationBackend", str(v4_flags))
-    self.assertIn("OptimizationGuideManifestBroker", str(v4_flags))
     self.assertIn("AIApiFoundationalModel:model_version/v4", str(v4_flags))
+    self.assertNotIn("OptimizationGuideManifestBroker", str(v4_flags))
 
     with self.assertRaises(ValueError):
       self.benchmark_cls.from_cli_args(
@@ -752,7 +752,6 @@ class ChiaPerfTestCase(helper.SubStoryTestCase):
     )
     self.assertIn("OnDeviceModelSpeculativeDecoding", str(mtp_flags))
     self.assertIn("OnDeviceModelConversationBackend", str(mtp_flags))
-    self.assertIn("OptimizationGuideManifestBroker", str(mtp_flags))
     self.assertIn("AIApiFoundationalModel:model_version/v4", str(mtp_flags))
 
     mtp_v4_args = self.parse_args(
@@ -899,7 +898,7 @@ class ChiaPerfTestCase(helper.SubStoryTestCase):
         len(all_api_sep_benchmark.stories), expected_all_default_stories
       )
 
-      with self.assertRaises(argparse.ArgumentTypeError):
+      with self.assertRaises(ValueError):
         self.benchmark_cls.from_cli_args(
           self.parse_args("--api=language_model,writer", "--combined")
         )
@@ -977,7 +976,7 @@ class ChiaPerfTestCase(helper.SubStoryTestCase):
           self.parse_args("--api=language_model", "--stories=:short")
         )
 
-      with self.assertRaises(argparse.ArgumentTypeError):
+      with self.assertRaises(ValueError):
         self.benchmark_cls.from_cli_args(
           self.parse_args("--api=language_model,writer", "--model=v4")
         )
@@ -1150,6 +1149,213 @@ class ChiaPerfTestCase(helper.SubStoryTestCase):
   def test_aliases_include_blink_ai(self):
     self.assertEqual(self.benchmark_cls.NAME, "chiaperf")
     self.assertIn("blink-ai", self.benchmark_cls.aliases())
+
+  def test_multi_api_combined_and_model(self) -> None:
+    # Multi-API defaults to --separate (fresh session per substory).
+    default_bm = self.benchmark_cls.from_cli_args(
+      self.parse_args("--api=language_model,summarizer")
+    )
+    self.assertEqual(
+      len(default_bm.stories),
+      len(LANGUAGE_MODEL_API.default_substories)
+      + len(SUMMARIZER_API.default_substories),
+    )
+
+    # --model works with multiple APIs even in default --separate mode.
+    v4_sep_bm = self.benchmark_cls.from_cli_args(
+      self.parse_args("--api=language_model,summarizer", "--model=v4")
+    )
+    self.assertEqual(len(v4_sep_bm.stories), len(default_bm.stories))
+    for s in v4_sep_bm.stories:
+      assert isinstance(s, ChiaPerfStory)
+      self.assertEqual(s.model, "v4")
+
+    # --combined merges compatible multi-API stories into a single session.
+    bm = self.benchmark_cls.from_cli_args(
+      self.parse_args("--api=language_model,summarizer", "--combined")
+    )
+    self.assertEqual(len(bm.stories), 1)
+    story = bm.stories[0]
+    assert isinstance(story, ChiaPerfStory)
+    self.assertTrue(story.is_multi_api)
+    self.assertEqual(story.name, "language_model_summarizer")
+    self.assertEqual(story.resolved_models, ("default",))
+    self.assertEqual(
+      story.substories,
+      LANGUAGE_MODEL_API.default_substories + SUMMARIZER_API.default_substories,
+    )
+    self.assertIn("AISummarizationAPI", story.required_features)
+    self.assertEqual(story.url_params["api"], "language_model,summarizer")
+    self.assertIn("language_model:language_model", story.url_params["stories"])
+    self.assertIn("summarizer:tldr_short", story.url_params["stories"])
+
+    mock_actions = mock.MagicMock()
+    mock_actions.__enter__.return_value = mock_actions
+    mock_run = mock.Mock()
+    mock_run.actions = mock.MagicMock(return_value=mock_actions)
+    story.setup(mock_run)
+    mock_actions.wait_js_condition.assert_called_once_with(
+      "return !!window.LanguageModel && !!window.Summarizer"
+      " && window.testStatus === 'waiting'",
+      0.5,
+      timeout=dt.timedelta(seconds=45),
+    )
+
+    # Gemma 4 v4 combined across LanguageModel and Summarizer defaults.
+    v4_bm = self.benchmark_cls.from_cli_args(
+      self.parse_args(
+        "--api=language_model,summarizer", "--model=v4", "--combined"
+      )
+    )
+    self.assertEqual(len(v4_bm.stories), 1)
+    v4_story = v4_bm.stories[0]
+    assert isinstance(v4_story, ChiaPerfStory)
+    self.assertEqual(v4_story.model, "v4")
+    self.assertEqual(v4_story.resolved_models, ("v4",))
+    self.assertIn(
+      "AIApiFoundationalModel:model_version/v4", v4_story.required_features
+    )
+    self.assertNotIn(
+      "OptimizationGuideManifestBroker", v4_story.required_features
+    )
+    self.assertIn("AISummarizationAPI", v4_story.required_features)
+    self.assertNotIn(
+      "OnDeviceModelSpeculativeDecoding", v4_story.required_features
+    )
+
+    # Gemma 4 v4 MTP stories combine cleanly across LanguageModel + Summarizer.
+    mtp_bm = self.benchmark_cls.from_cli_args(
+      self.parse_args(
+        "--api=language_model,summarizer",
+        "--model=v4",
+        "--stories=language_model:mtp_summary,language_model:mtp_flight,"
+        "language_model:mtp_emoji,language_model:mtp_constrained_summary,"
+        "summarizer:mtp_tldr,summarizer:mtp_key_points",
+        "--combined",
+      )
+    )
+    self.assertEqual(len(mtp_bm.stories), 1)
+    mtp_story = mtp_bm.stories[0]
+    assert isinstance(mtp_story, ChiaPerfStory)
+    self.assertTrue(mtp_story.is_multi_api)
+    self.assertEqual(mtp_story.resolved_models, ("v4",))
+    self.assertIn(
+      "OnDeviceModelSpeculativeDecoding", mtp_story.required_features
+    )
+    self.assertIn(
+      "AIApiFoundationalModel:model_version/v4", mtp_story.required_features
+    )
+    self.assertIn("AISummarizationAPI", mtp_story.required_features)
+
+    # Mixing non-MTP and MTP stories in --combined fails validation.
+    with self.assertRaises(ValueError):
+      self.benchmark_cls.from_cli_args(
+        self.parse_args(
+          "--api=language_model,summarizer",
+          "--model=v4",
+          "--stories=language_model:default,summarizer:mtp_tldr",
+          "--combined",
+        )
+      )
+
+    # Unknown model for any selected API fails validation.
+    with self.assertRaises(ValueError):
+      self.benchmark_cls.from_cli_args(
+        self.parse_args("--api=language_model,summarizer", "--model=speed")
+      )
+
+  def test_multi_api_combined_rejects_conflicts_and_collisions(self) -> None:
+    with self.assertRaisesRegex(
+      ValueError, "Cannot specify both 'api_name' and 'api_substories'"
+    ):
+      ChiaPerfStory(
+        api_name="summarizer",
+        api_substories=(("language_model", ("language_model",)),),
+      )
+    with self.assertRaisesRegex(
+      ValueError, "Cannot specify both 'substories' and 'api_substories'"
+    ):
+      ChiaPerfStory(
+        substories=("language_model",),
+        api_substories=(("language_model", ("language_model",)),),
+      )
+    with self.assertRaisesRegex(ValueError, "Expected at least one"):
+      ChiaPerfStory(api_substories=())
+    with self.assertRaisesRegex(ValueError, "Duplicate API"):
+      ChiaPerfStory(
+        api_substories=(
+          ("language_model", ("language_model",)),
+          ("language_model", ("multimodal_image",)),
+        )
+      )
+
+    parser = argparse.ArgumentParser()
+    ChiaPerfStoryFilter.add_cli_arguments(parser)
+    help_text = " ".join(parser.format_help().split())
+    self.assertIn("default for a single API", help_text)
+    self.assertIn("default when multiple APIs are selected", help_text)
+
+    conflicting_param_api = ChiaPerfApiConfig.create(
+      name="custom_ai",
+      js_global="CustomAI",
+      base_features=(
+        "OnDeviceModelIdleTimeout:on_device_model_idle_timeout/30s",
+      ),
+      default_model="default",
+      default_substories=("custom_story",),
+      models=(ChiaPerfModelConfig("default"),),
+      substories=(ChiaPerfSubstoryConfig("custom_story"),),
+    )
+    unparam_model_api = ChiaPerfApiConfig.create(
+      name="cpu_only_ai",
+      js_global="CpuOnlyAI",
+      base_features=LANGUAGE_MODEL_API.base_features,
+      default_model="default",
+      default_substories=("cpu_story",),
+      models=(
+        ChiaPerfModelConfig(
+          "default", features=("OnDeviceModelForceCpuBackend",)
+        ),
+      ),
+      substories=(ChiaPerfSubstoryConfig("cpu_story"),),
+    )
+    colliding_substory_api = ChiaPerfApiConfig.create(
+      name="alt_lm",
+      js_global="AltLanguageModel",
+      base_features=LANGUAGE_MODEL_API.base_features,
+      default_model="default",
+      default_substories=("language_model",),
+      models=(ChiaPerfModelConfig("default"),),
+      substories=(ChiaPerfSubstoryConfig("language_model"),),
+    )
+    patched_configs = immutabledict(
+      {
+        **API_CONFIGS,
+        conflicting_param_api.name: conflicting_param_api,
+        unparam_model_api.name: unparam_model_api,
+        colliding_substory_api.name: colliding_substory_api,
+      }
+    )
+    with mock.patch.dict(
+      "crossbench.benchmarks.chiaperf.config.registry.__dict__",
+      {"API_CONFIGS": patched_configs},
+    ):
+      with self.assertRaises(ValueError):
+        self.benchmark_cls.from_cli_args(
+          self.parse_args("--api=language_model,custom_ai", "--combined")
+        )
+      with self.assertRaises(ValueError):
+        self.benchmark_cls.from_cli_args(
+          self.parse_args("--api=language_model,cpu_only_ai", "--combined")
+        )
+      with self.assertRaises(ValueError):
+        self.benchmark_cls.from_cli_args(
+          self.parse_args(
+            "--api=language_model,alt_lm",
+            "--stories=language_model:language_model,alt_lm:language_model",
+            "--combined",
+          )
+        )
 
 
 if __name__ == "__main__":

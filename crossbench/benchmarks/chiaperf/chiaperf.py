@@ -2,7 +2,6 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-import argparse
 import datetime as dt
 import logging
 from typing import (
@@ -36,6 +35,8 @@ from .config.registry import get_api_config
 from .probe import ChiaPerfProbe
 
 if TYPE_CHECKING:
+  import argparse
+
   from crossbench.benchmarks.base import VersionParts
   from crossbench.browsers.attributes import BrowserAttributes
   from crossbench.flags.base import Flags
@@ -43,6 +44,15 @@ if TYPE_CHECKING:
   from crossbench.stories.story import Story
 
   from .config.base import ChiaPerfApiConfig
+
+
+type _CompatibilityKey = tuple[
+  str,
+  frozenset[str],
+  frozenset[str],
+  frozenset[str],
+  frozenset[tuple[str, str]],
+]
 
 
 class ChiaPerfStory(PressBenchmarkStory):
@@ -99,20 +109,70 @@ class ChiaPerfStory(PressBenchmarkStory):
     self,
     substories: Sequence[str] = (),
     url: str | None = None,
-    api_name: str = LANGUAGE_MODEL_API.name,
+    api_name: str | None = None,
     model: str | None = None,
+    api_substories: Sequence[tuple[str, Sequence[str]]] | None = None,
   ) -> None:
-    self._api_config: Final[ChiaPerfApiConfig] = get_api_config(api_name)
-    if model is not None:
-      self._api_config.get_model_config(model)
     self._model: Final[str | None] = model
-    if not substories:
-      substories = self._api_config.default_substories
-    super().__init__(substories=substories, url=url or self.URL)
+    if api_substories is not None:
+      if substories:
+        raise ValueError(
+          "Cannot specify both 'substories' and 'api_substories'."
+        )
+      if api_name is not None:
+        raise ValueError("Cannot specify both 'api_name' and 'api_substories'.")
+      if not api_substories:
+        raise ValueError("Expected at least one (api_name, substories) entry.")
+      parsed: list[tuple[ChiaPerfApiConfig, tuple[str, ...]]] = []
+      seen_apis: set[str] = set()
+      for entry_api_name, entry_substories in api_substories:
+        api_cfg = get_api_config(entry_api_name)
+        if api_cfg.name in seen_apis:
+          raise ValueError(f"Duplicate API in ChiaPerfStory: {api_cfg.name!r}")
+        seen_apis.add(api_cfg.name)
+        if model is not None:
+          api_cfg.get_model_config(model)
+        resolved_subs = api_cfg.default_substories
+        if entry_substories:
+          resolved_subs = tuple(entry_substories)
+        parsed.append((api_cfg, resolved_subs))
+      self._api_substories: Final[
+        tuple[tuple[ChiaPerfApiConfig, tuple[str, ...]], ...]
+      ] = tuple(parsed)
+      self._api_config: Final[ChiaPerfApiConfig] = self._api_substories[0][0]
+      flat_substories = tuple(
+        sub for _, subs in self._api_substories for sub in subs
+      )
+    else:
+      resolved_api_name = api_name or LANGUAGE_MODEL_API.name
+      api_cfg = get_api_config(resolved_api_name)
+      if model is not None:
+        api_cfg.get_model_config(model)
+      resolved_subs = api_cfg.default_substories
+      if substories:
+        resolved_subs = tuple(substories)
+      self._api_config = api_cfg
+      self._api_substories = ((api_cfg, resolved_subs),)
+      flat_substories = resolved_subs
+    super().__init__(substories=flat_substories, url=url or self.URL)
 
   @property
   def api_config(self) -> ChiaPerfApiConfig:
     return self._api_config
+
+  @property
+  def api_configs(self) -> tuple[ChiaPerfApiConfig, ...]:
+    return tuple(cfg for cfg, _ in self._api_substories)
+
+  @property
+  def api_substories(
+    self,
+  ) -> tuple[tuple[ChiaPerfApiConfig, tuple[str, ...]], ...]:
+    return self._api_substories
+
+  @property
+  def is_multi_api(self) -> bool:
+    return len(self._api_substories) > 1
 
   @property
   def api_name(self) -> str:
@@ -123,37 +183,103 @@ class ChiaPerfStory(PressBenchmarkStory):
     return self._model
 
   @property
+  def resolved_models(self) -> tuple[str, ...]:
+    models: OrderedSet[str] = OrderedSet()
+    for api_cfg, subs in self._api_substories:
+      for sub in subs:
+        models.add(api_cfg.resolve_model_name(sub, self._model))
+    return tuple(models)
+
+  @property
   def required_features(self) -> tuple[str, ...]:
-    return self._api_config.resolve_features(self.substories, model=self._model)
+    features: OrderedSet[str] = OrderedSet()
+    for api_cfg, subs in self._api_substories:
+      features.update(api_cfg.resolve_features(subs, model=self._model))
+    return tuple(features)
 
   @property
   @override
   def has_default_substories(self) -> bool:
-    return tuple(self.substories) == self._api_config.default_substories
+    return all(
+      tuple(subs) == api_cfg.default_substories
+      for api_cfg, subs in self._api_substories
+    )
+
+  def _api_segment_name(
+    self, api_cfg: ChiaPerfApiConfig, subs: tuple[str, ...]
+  ) -> str:
+    substories_set = set(subs)
+    if substories_set == set(api_cfg.default_substories):
+      return api_cfg.name
+    if substories_set == set(api_cfg.all_substory_names):
+      return f"{api_cfg.name}_all"
+    return "_".join((api_cfg.name, *subs))
 
   @override
   def _get_unique_name(self) -> str:
-    substories_set = set(self._substories)
-    if substories_set == set(self._api_config.default_substories):
-      return self.api_name
-    if substories_set == set(self._api_config.all_substory_names):
-      return f"{self.api_name}_all"
-    name = "_".join((self.api_name, *self._substories))
-    return self._crop_name(name)
+    segments = [
+      self._api_segment_name(api_cfg, subs)
+      for api_cfg, subs in self._api_substories
+    ]
+    return self._crop_name("_".join(segments))
+
+  def _compatibility_key(
+    self, api_cfg: ChiaPerfApiConfig, substory: str
+  ) -> _CompatibilityKey:
+    resolved_model = api_cfg.resolve_model_name(substory, self._model)
+    substory_cfg = api_cfg.get_substory_config(substory)
+    model_cfg = api_cfg.get_model_config(resolved_model)
+    full_features = api_cfg.resolve_features((substory,), model=self._model)
+    param_features = frozenset(f for f in full_features if ":" in f)
+    return (
+      resolved_model,
+      frozenset(model_cfg.features),
+      frozenset(substory_cfg.features),
+      param_features,
+      frozenset(model_cfg.url_params.items()),
+    )
 
   @override
   def _verify_substories(self) -> None:
     ObjectParser.unique_sequence(self.substories, "substories", ValueError)
-    for substory in self.substories:
-      if substory == "all":
-        raise ValueError("Substory name cannot be 'all'")
-      self.verify_story_name(substory)
-      self._api_config.resolve_model_name(substory, self._model)
+    first_label: str | None = None
+    first_key: _CompatibilityKey | None = None
+    for api_cfg, subs in self._api_substories:
+      for substory in subs:
+        if substory == "all":
+          raise ValueError("Substory name cannot be 'all'")
+        self.verify_story_name(substory)
+        key = self._compatibility_key(api_cfg, substory)
+        if first_key is None:
+          first_key = key
+          first_label = f"{api_cfg.name}:{substory}"
+        elif key != first_key:
+          raise ValueError(
+            f"Cannot combine substories {first_label!r} and "
+            f"{f'{api_cfg.name}:{substory}'!r} with conflicting model, "
+            "feature, or URL parameter configurations. Pass --separate to "
+            "run them in separate browser sessions."
+          )
+      api_cfg.validate_combined_substories(subs, model=self._model)
+    self._validate_feature_compatibility(self.required_features)
+
+  def _validate_feature_compatibility(self, features: Iterable[str]) -> None:
+    """Ensures combined features do not specify conflicting params."""
+    seen_by_base: dict[str, str] = {}
+    for feature in features:
+      base_name = feature.split(":", maxsplit=1)[0]
+      existing = seen_by_base.get(base_name)
+      if existing is not None and existing != feature:
+        raise ValueError(
+          f"Conflicting feature configurations in combined story: "
+          f"{existing!r} vs {feature!r}."
+        )
+      seen_by_base[base_name] = feature
 
   @property
   @override
   def substory_duration(self) -> dt.timedelta:
-    return self._api_config.substory_duration
+    return max(api_cfg.substory_duration for api_cfg, _ in self._api_substories)
 
   @property
   @override
@@ -162,12 +288,22 @@ class ChiaPerfStory(PressBenchmarkStory):
 
   @property
   def url_params(self) -> dict[str, str]:
-    model_params = self._api_config.resolve_url_params(
-      self.substories, model=self._model
-    )
+    model_params: dict[str, str] = {}
+    for api_cfg, subs in self._api_substories:
+      model_params.update(api_cfg.resolve_url_params(subs, model=self._model))
+    if not self.is_multi_api:
+      return {
+        "api": self.api_name,
+        "stories": ",".join(self.substories),
+        **model_params,
+      }
     return {
-      "api": self.api_name,
-      "stories": ",".join(self.substories),
+      "api": ",".join(api_cfg.name for api_cfg, _ in self._api_substories),
+      "stories": ",".join(
+        f"{api_cfg.name}:{sub}"
+        for api_cfg, subs in self._api_substories
+        for sub in subs
+      ),
       **model_params,
     }
 
@@ -184,19 +320,23 @@ class ChiaPerfStory(PressBenchmarkStory):
   @override
   def setup(self, run: Run) -> None:
     url = self.get_run_url(run)
-    js_global = self.api_config.js_global
+    js_globals = tuple(
+      OrderedSet(api_cfg.js_global for api_cfg, _ in self._api_substories)
+    )
+    js_checks = " && ".join(f"!!window.{g}" for g in js_globals)
+    globals_desc = ", ".join(f"window.{g}" for g in js_globals)
     with run.actions("Setup") as actions:
       actions.show_url(url)
-      logging.info("Waiting for window.%s to become available...", js_global)
+      logging.info("Waiting for %s to become available...", globals_desc)
       try:
         actions.wait_js_condition(
-          f"return !!window.{js_global} && window.testStatus === 'waiting'",
+          f"return {js_checks} && window.testStatus === 'waiting'",
           0.5,
           timeout=dt.timedelta(seconds=45),
         )
       except Exception as e:
         raise RuntimeError(
-          f"Built-in AI API (window.{js_global}) failed to"
+          f"Built-in AI API ({globals_desc}) failed to"
           " initialize within 45 seconds."
         ) from e
 
@@ -239,17 +379,24 @@ class ChiaPerfStory(PressBenchmarkStory):
 class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
   """Filter ChiaPerf stories by API, model, and substory name or regexp.
 
+  Grouping defaults match single-API vs multi-API expectations:
+    - Single API: defaults to --combined (one session; fails if incompatible).
+    - Multiple APIs: defaults to --separate (one fresh session per substory).
+      Pass --combined to run compatible multi-API stories in one session.
+
   Examples:
     Single API (default --api=language_model):
       --stories=mtp_summary,multimodal_audio
-      --api=writer --stories=short
+      --api=summarizer --model=speed
 
-    Multiple APIs (--api=language_model,writer or --api=all):
-      --api=language_model,writer
+    Multiple APIs (--api=language_model,summarizer or --api=all):
+      --api=language_model,summarizer --combined
+      --api=language_model,summarizer --model=v4 --combined
       --api=all --stories=all
-      --api=language_model,writer \
-          --stories=language_model:mtp_summary,writer:short
-      --api=language_model,writer --stories=writer:default,-writer:long
+      --api=language_model,summarizer \
+          --stories=language_model:mtp_summary,summarizer:mtp_tldr \
+          --model=v4 --combined
+      --api=language_model,summarizer --stories=summarizer:default,-summarizer:headline_short
   """
 
   __doc__ = f"{PressBenchmarkStoryFilter.__doc__}\n{__doc__}"
@@ -299,7 +446,23 @@ class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
   def _add_story_grouping_arguments(
     cls, group: argparse._MutuallyExclusiveGroup
   ) -> None:
-    super()._add_story_grouping_arguments(group)
+    group.add_argument(
+      "--combined",
+      dest="separate",
+      action="store_false",
+      help=(
+        "Run all selected substories in a single browser session "
+        "(default for a single API; fails if substories are incompatible)."
+      ),
+    )
+    group.add_argument(
+      "--separate",
+      action="store_true",
+      help=(
+        "Run each substory in a fresh browser session "
+        "(default when multiple APIs are selected)."
+      ),
+    )
     group.set_defaults(separate=None)
 
   @classmethod
@@ -322,7 +485,9 @@ class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
       default=None,
       choices=cls.model_choices(),
       type=ObjectParser.non_empty_str,
-      help="Model selector name for the selected API (e.g. 'default', 'v4').",
+      help=(
+        "Model selector name for the selected API(s) (e.g. 'default', 'v4')."
+      ),
     )
     return parser
 
@@ -332,18 +497,8 @@ class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
     kwargs = super().kwargs_from_cli(args)
     api_names: tuple[str, ...] = cls.parse_api_names(args.api)
     separate: bool | None = args.separate
-    if len(api_names) > 1:
-      if args.model:
-        raise argparse.ArgumentTypeError(
-          "Cannot specify --model when multiple APIs are selected."
-        )
-      if separate is False:
-        raise argparse.ArgumentTypeError(
-          "Cannot use --combined when multiple APIs are selected."
-        )
-      separate = True
-    elif separate is None:
-      separate = False
+    if separate is None:
+      separate = len(api_names) > 1
     kwargs["separate"] = separate
     kwargs["api_names"] = api_names
     kwargs["model"] = args.model
@@ -354,7 +509,7 @@ class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
     story_cls: type[ChiaPerfStory],
     patterns: Sequence[str],
     args: argparse.Namespace,
-    separate: bool = False,
+    separate: bool | None = None,
     url: str | None = None,
     tags: Iterable[str] = (),
     api_names: Sequence[str] = (LANGUAGE_MODEL_API.name,),
@@ -363,23 +518,18 @@ class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
     self._api_configs: Final[tuple[ChiaPerfApiConfig, ...]] = tuple(
       get_api_config(name) for name in self.parse_api_names(api_names)
     )
-    if self._has_multiple_apis and not separate:
-      raise ValueError(
-        "Cannot combine stories when multiple APIs are selected; "
-        "use separate=True (--separate)."
-      )
-    if self._has_multiple_apis and model:
-      raise ValueError(
-        "Cannot specify --model when multiple APIs are selected."
-      )
     if model:
-      self._api_configs[0].get_model_config(model)
+      for api_config in self._api_configs:
+        api_config.get_model_config(model)
     self._model: Final[str | None] = model or None
+    resolved_separate = (
+      self._has_multiple_apis if separate is None else separate
+    )
     super().__init__(
       story_cls,
       patterns,
       args,
-      separate=separate,
+      separate=resolved_separate,
       url=url,
       tags=tags,
     )
@@ -394,7 +544,7 @@ class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
         raise ValueError(
           f"Unqualified story pattern {pattern!r} is ambiguous when "
           "multiple APIs are selected. Use '<api>:<pattern>' "
-          "(e.g. 'language_model:mtp_summary,writer:short') or "
+          "(e.g. 'language_model:mtp_summary,summarizer:tldr_short') or "
           "'default' / 'all'."
         )
       return None, pattern
@@ -428,6 +578,43 @@ class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
         grouped[cfg.name].append(inner)
     return grouped
 
+  def _build_stories(
+    self,
+    per_api_selected: Sequence[tuple[ChiaPerfApiConfig, tuple[str, ...]]],
+  ) -> tuple[ChiaPerfStory, ...]:
+    if self.separate:
+      stories: list[ChiaPerfStory] = []
+      for api_config, names in per_api_selected:
+        stories.extend(
+          self.story_cls.from_names(
+            names,
+            separate=True,
+            url=self.url,
+            api_name=api_config.name,
+            model=self._model,
+          )
+        )
+      return tuple(stories)
+    if len(per_api_selected) == 1:
+      api_config, names = per_api_selected[0]
+      return (
+        self.story_cls(
+          substories=names,
+          url=self.url,
+          api_name=api_config.name,
+          model=self._model,
+        ),
+      )
+    return (
+      self.story_cls(
+        url=self.url,
+        model=self._model,
+        api_substories=tuple(
+          (api_config.name, names) for api_config, names in per_api_selected
+        ),
+      ),
+    )
+
   @override
   def filter_by_name(
     self, patterns: Sequence[str]
@@ -438,7 +625,7 @@ class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
         f"but got {type(patterns)!r}."
       )
     per_api_patterns = self._group_by_api(patterns)
-    stories: list[ChiaPerfStory] = []
+    per_api_selected: list[tuple[ChiaPerfApiConfig, tuple[str, ...]]] = []
     for api_config in self._api_configs:
       if not (api_patterns := per_api_patterns[api_config.name]):
         continue
@@ -447,25 +634,10 @@ class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
       )
       if not (selected_names := regex_filter.process_all(api_patterns)):
         continue
-      stories.extend(self._stories_for_api(api_config, tuple(selected_names)))
-    if not stories:
+      per_api_selected.append((api_config, tuple(selected_names)))
+    if not per_api_selected:
       raise ValueError("No stories matched the provided filter patterns.")
-    return tuple(stories)
-
-  def _stories_for_api(
-    self,
-    api_config: ChiaPerfApiConfig,
-    names: Sequence[str],
-  ) -> tuple[ChiaPerfStory, ...]:
-    if not self.separate:
-      api_config.validate_combined_substories(names, model=self._model)
-    return self.story_cls.from_names(
-      names,
-      separate=self.separate,
-      url=self.url,
-      api_name=api_config.name,
-      model=self._model,
-    )
+    return self._build_stories(per_api_selected)
 
   @override
   def stories_from_names(
@@ -474,14 +646,14 @@ class ChiaPerfStoryFilter(PressBenchmarkStoryFilter[ChiaPerfStory]):
     if not names:
       raise ValueError("No substories provided")
     per_api_names = self._group_by_api(names)
-    stories: list[ChiaPerfStory] = []
+    per_api_selected: list[tuple[ChiaPerfApiConfig, tuple[str, ...]]] = []
     for api_config in self._api_configs:
       if not (api_substory_names := per_api_names[api_config.name]):
         continue
-      stories.extend(self._stories_for_api(api_config, api_substory_names))
-    if not stories:
+      per_api_selected.append((api_config, tuple(api_substory_names)))
+    if not per_api_selected:
       raise ValueError("No stories created from provided names.")
-    return tuple(stories)
+    return self._build_stories(per_api_selected)
 
 
 class ChiaPerfBenchmark(PressBenchmark):

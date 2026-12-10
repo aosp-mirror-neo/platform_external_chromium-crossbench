@@ -33,16 +33,12 @@ SUMMARIZER_API: Final[ChiaPerfApiConfig] = ChiaPerfApiConfig.create(
       "v4",
       features=(
         "OnDeviceModelConversationBackend",
-        "OptimizationGuideManifestBroker",
         "AIApiFoundationalModel:model_version/v4",
       ),
     ),
     ChiaPerfModelConfig.create(
       "speed",
-      features=(
-        "AISummarizationPerformancePreference",
-        "OptimizationGuideManifestBroker",
-      ),
+      features=("AISummarizationPerformancePreference",),
       url_params={"preference": "speed"},
     ),
   ),

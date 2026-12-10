@@ -517,7 +517,6 @@ class ChiaPerfConfigTestCase(unittest.TestCase):
       SUMMARIZER_API.base_features
       + (
         "OnDeviceModelConversationBackend",
-        "OptimizationGuideManifestBroker",
         "AIApiFoundationalModel:model_version/v4",
       ),
     )
@@ -527,11 +526,7 @@ class ChiaPerfConfigTestCase(unittest.TestCase):
     )
     self.assertEqual(
       SUMMARIZER_API.resolve_features(("tldr_short",), model="speed"),
-      SUMMARIZER_API.base_features
-      + (
-        "AISummarizationPerformancePreference",
-        "OptimizationGuideManifestBroker",
-      ),
+      SUMMARIZER_API.base_features + ("AISummarizationPerformancePreference",),
     )
     self.assertEqual(
       SUMMARIZER_API.resolve_url_params(("tldr_short",), model="speed"),
@@ -540,7 +535,6 @@ class ChiaPerfConfigTestCase(unittest.TestCase):
     mtp_features = SUMMARIZER_API.base_features + (
       "OnDeviceModelSpeculativeDecoding",
       "OnDeviceModelConversationBackend",
-      "OptimizationGuideManifestBroker",
       "AIApiFoundationalModel:model_version/v4",
     )
     self.assertEqual(SUMMARIZER_API.resolve_model_name("mtp_tldr"), "v4")
