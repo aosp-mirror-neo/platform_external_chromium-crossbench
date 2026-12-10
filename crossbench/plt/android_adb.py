@@ -2066,10 +2066,7 @@ class AndroidAdbPlatform(
     return DisplayResolution(width, height)
 
   @override
-  def landscape_device_config(self) -> RequiredDeviceConfig | None:
-    # Android Desktop devices are not covered yet, and are left as they are.
-    if self.is_desktop:
-      return None
+  def landscape_device_config(self) -> RequiredDeviceConfig:
     if self._is_naturally_landscape_display():
       landscape_rotations: tuple[int | str, ...] = (
         _ROTATION_0,

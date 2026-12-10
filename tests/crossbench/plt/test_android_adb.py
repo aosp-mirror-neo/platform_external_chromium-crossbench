@@ -435,7 +435,6 @@ class BaseAndroidAdbMockPlatformTestCase(BasePosixMockPlatformTestCase):
 
   @override
   def test_landscape_device_config(self) -> None:
-    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
     self.expect_sh(
       "dumpsys window displays --proto",
       result=self._create_displays_proto((0, 1080, 2404, 0)),
@@ -1468,10 +1467,17 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     self.expect_sh(
       "getprop ro.build.characteristics", result="desktop,nosdcard"
     )
-    self.assertIsNone(self.platform.landscape_device_config())
+    self.assertTrue(self.platform.is_desktop)
+    self.expect_sh(
+      "dumpsys window displays --proto",
+      result=self._create_displays_proto((0, 1920, 1200, 0)),
+    )
+    self.assertEqual(
+      self.platform.landscape_device_config(),
+      self._locked_rotation_config([0, 2, "null"]),
+    )
 
   def test_landscape_device_config_missing_default_display(self) -> None:
-    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
     for proto in (
       self._create_displays_proto(),
       self._create_displays_proto((1, 1920, 1200, 0)),
@@ -1482,7 +1488,6 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
           self.platform.landscape_device_config()
 
   def test_landscape_device_config_invalid_dimensions(self) -> None:
-    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
     for width, height in ((0, 0), (1920, 0), (0, 1080)):
       with self.subTest(width=width, height=height):
         self.expect_sh(
@@ -1495,7 +1500,6 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
           self.platform.landscape_device_config()
 
   def test_landscape_device_config_naturally_portrait(self) -> None:
-    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
     cases: tuple[tuple[int, int, int], ...] = (
       (1080, 2404, 0),
       (2404, 1080, 1),
@@ -1514,7 +1518,6 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
         )
 
   def test_landscape_device_config_naturally_landscape(self) -> None:
-    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
     cases: tuple[tuple[int, int, int], ...] = (
       (1920, 1200, 0),
       (1200, 1920, 1),
@@ -1533,7 +1536,6 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
         )
 
   def test_landscape_device_config_uses_default_display(self) -> None:
-    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
     self.expect_sh(
       "dumpsys window displays --proto",
       result=self._create_displays_proto(

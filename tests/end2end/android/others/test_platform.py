@@ -51,9 +51,6 @@ class AndroidAdbPlatformTestCase(PosixNativePlatformTestCase):
 
   @override
   def test_landscape_device_config(self) -> None:
-    if self.platform.is_desktop:
-      self.assertIsNone(self.platform.landscape_device_config())
-      return
     # We don't know whether the test device is naturally landscape or portrait.
     expected: list[RequiredDeviceConfig] = [
       RequiredDeviceConfig.parse(
