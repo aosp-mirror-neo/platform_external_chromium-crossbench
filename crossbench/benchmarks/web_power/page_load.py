@@ -88,6 +88,15 @@ class WebPowerPageLoadStory(WebPowerStory):
         with run.actions(f"Page_Load_{i}") as actions:
           actions.show_url(self.url, target=WindowTarget.NEW_TAB)
 
+  @override
+  def teardown(self, run: Run) -> None:
+    # Close the previous tab and unload the last page right away to avoid
+    # sites keep running their ad-scripts and trackers.
+    with run.actions("Teardown_Close_Tab"):
+      run.browser.close_tab(tab_index=0, timeout=dt.timedelta(seconds=1))
+    with run.actions("Teardown_Unload_Page") as actions:
+      actions.show_url("about:blank")
+
 
 class WebPowerPageLoadStoryFilter(WebPowerStoryFilter[WebPowerPageLoadStory]):
   """Story filter for Web Power page-load stories."""

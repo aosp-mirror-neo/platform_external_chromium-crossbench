@@ -35,6 +35,7 @@ class FakeChromeDevTools(MockDevToolsRemoteClient):
     super().__init__()
     self.tabs: list[str] = []
     self.cache_clears: int = 0
+    self.navigations: list[str] = []
 
   @override
   def send_command(
@@ -52,6 +53,10 @@ class FakeChromeDevTools(MockDevToolsRemoteClient):
         self.tabs.remove(params["targetId"])
       case "Network.clearBrowserCache":
         self.cache_clears += 1
+      case "Page.navigate":
+        params = command_payload["params"]
+        assert isinstance(params, dict)
+        self.navigations.append(params["url"])
     return DevToolsCommandResult(True, {"id": 1, "result": result})
 
   @override
@@ -156,6 +161,52 @@ class WebPowerPageLoadStoryTestCase(BaseCrossbenchTestCase):
     self.assertEqual(devtools.cache_clears, 3)
     self.assertEqual(len(devtools.tabs), 1)
     self.assertNotEqual(devtools.tabs, first_tab)
+
+  def test_teardown_closes_previous_tab_then_unloads(self) -> None:
+    story = WebPowerPageLoadStory(
+      name_suffix="test",
+      site_config=WebPowerSiteConfig(url="https://test.com"),
+    )
+    mock_run = self.mock_run()
+    browser_calls = mock.Mock()
+
+    with (
+      mock.patch.object(mock_run.browser, "close_tab") as mock_close_tab,
+      mock.patch.object(mock_run.browser, "show_url") as mock_show_url,
+    ):
+      browser_calls.attach_mock(mock_close_tab, "close_tab")
+      browser_calls.attach_mock(mock_show_url, "show_url")
+      story.teardown(mock_run)
+
+    self.assertEqual(
+      browser_calls.mock_calls,
+      [
+        mock.call.close_tab(tab_index=0, timeout=dt.timedelta(seconds=1)),
+        mock.call.show_url("about:blank", target=WindowTarget.SELF),
+      ],
+    )
+
+  def test_teardown_on_cdp_android_browser(self) -> None:
+    story = WebPowerPageLoadStory(
+      name_suffix="test",
+      site_config=WebPowerSiteConfig(url="https://test.com"),
+      page_load_count=3,
+    )
+    devtools = FakeChromeDevTools()
+    # Chrome starts with a tab; setup() opens the site in a new tab.
+    devtools.tabs.append("startup-tab")
+    mock_run = self.mock_run(browser=create_cdp_android_browser(devtools))
+
+    story.setup(mock_run)
+    story.run(mock_run)
+    # The loop leaves the previous and the last loaded page open.
+    self.assertEqual(len(devtools.tabs), 2)
+    last_tab = devtools.tabs[-1]
+
+    story.teardown(mock_run)
+    # Only the last tab remains, and it no longer shows the site.
+    self.assertEqual(devtools.tabs, [last_tab])
+    self.assertEqual(devtools.navigations, ["about:blank"])
 
 
 class WebPowerPageLoadBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
