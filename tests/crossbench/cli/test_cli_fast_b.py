@@ -1083,8 +1083,12 @@ class FastCliTestCasePartB(BaseCliTestCase):
       @classmethod
       def kwargs_from_cli(cls, args: argparse.Namespace) -> dict[str, Any]:
         if args.network_config.is_default():
+          # Use an OS-assigned port: this test starts a real file server and
+          # must not depend on the default port 8000 being free.
           args.network_config = NetworkConfig(
-            type=NetworkType.LOCAL, path=pth.LocalPath("/mock/dir")
+            type=NetworkType.LOCAL,
+            path=pth.LocalPath("/mock/dir"),
+            url="http://localhost:0",
           )
         return {"stories": (MockStory("story_1"),)}
 
@@ -1104,6 +1108,7 @@ class FastCliTestCasePartB(BaseCliTestCase):
         self.assertEqual(len(runner.browsers), 1)
         browser = runner.browsers[0]
         self.assertIsInstance(browser.network, LocalFileNetwork)
+        self.assertNotEqual(browser.network.http_port, 0)
 
   def test_benchmark_custom_default_probe_config_path(self):
     probe_config_file = pth.LocalPath("/custom_probe_config.hjson")
