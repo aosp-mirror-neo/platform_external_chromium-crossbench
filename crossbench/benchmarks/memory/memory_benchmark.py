@@ -229,16 +229,32 @@ class MemoryProbeContext(
   def _increment_tab_count(self) -> None:
     self._tab_count += 1
 
+  @staticmethod
+  def _assert_js_float(value: object) -> float:
+    assert isinstance(value, (int, float)) and not isinstance(value, bool), (
+      f"Expected numeric JS result, got {type(value).__name__}: {value!r}"
+    )
+    return float(value)
+
+  def _mark_start_time(
+    self, action: Actions, mark: str, tab_index: int
+  ) -> float:
+    return self._assert_js_float(
+      action.js(
+        f"return performance.getEntriesByName('{mark}~{tab_index}')"
+        "[0].startTime"
+      )
+    )
+
   def _record_navigation_time(self, run: Run) -> str:
     """
     Record NavigationStart time for the current handle.
     """
     with run.actions("_record_navigation_time", measure=False) as action:
       cur_handle: str = action.current_window_id()
-      navigation_start_time = action.js(
-        "return window.performance.timing.navigationStart"
+      navigation_start_time = self._assert_js_float(
+        action.js("return window.performance.timing.navigationStart")
       )
-      assert isinstance(navigation_start_time, float)
       logging.debug(
         "Browser: %s. Navigation starttime for handle %s is %s.",
         run.browser.unique_name,
@@ -248,21 +264,9 @@ class MemoryProbeContext(
       self._navigation_time_ms[cur_handle] = navigation_start_time
 
       tab_index = self._tab_count - 1
-      page_loaded = action.js(
-        f"return performance.getEntriesByName('page-loaded~{tab_index}')"
-        "[0].startTime"
-      )
-      assert isinstance(page_loaded, float)
-      alloc_start = action.js(
-        "return performance.getEntriesByName"
-        f"('allocation-start~{tab_index}')[0].startTime"
-      )
-      assert isinstance(alloc_start, float)
-      alloc_done = action.js(
-        "return performance.getEntriesByName"
-        f"('allocation-done~{tab_index}')[0].startTime"
-      )
-      assert isinstance(alloc_done, float)
+      page_loaded = self._mark_start_time(action, "page-loaded", tab_index)
+      alloc_start = self._mark_start_time(action, "allocation-start", tab_index)
+      alloc_done = self._mark_start_time(action, "allocation-done", tab_index)
       alloc_dur = alloc_done - alloc_start
       self._page_load_duration_ms_by_tab_index[str(tab_index)] = page_loaded
       self._allocation_duration_ms_by_tab_index[str(tab_index)] = alloc_dur
@@ -288,10 +292,11 @@ class MemoryProbeContext(
         )
         try:
           action.switch_window(handle)
-          navigation_start_time = action.js(
-            "return window.performance.timing.navigationStart", timeout=2
+          navigation_start_time = self._assert_js_float(
+            action.js(
+              "return window.performance.timing.navigationStart", timeout=2
+            )
           )
-          assert isinstance(navigation_start_time, float)
           if navigation_start_time == handle_navigation_time_ms:
             alive_count += 1
           else:

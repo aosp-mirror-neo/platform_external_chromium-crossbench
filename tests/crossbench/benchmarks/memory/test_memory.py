@@ -15,6 +15,7 @@ from crossbench.benchmarks.memory.memory_benchmark import (
   MemoryBenchmark,
   MemoryBenchmarkStoryFilter,
   MemoryProbe,
+  MemoryProbeContext,
 )
 from crossbench.env.runner_env import EnvConfig, ValidationMode
 from crossbench.runner.runner import Runner
@@ -41,7 +42,9 @@ class MemoryBenchmarkTestCase(helper.BaseBenchmarkTestCase):
   def probe_cls(self):
     return MemoryProbe
 
-  def _create_stories(self, tab_count):
+  def _create_stories(
+    self, tab_count: int, skip_liveness_checks_until: int = 40
+  ):
     args = argparse.Namespace(
       alloc_count=8,
       prefill_constant=8,
@@ -49,7 +52,7 @@ class MemoryBenchmarkTestCase(helper.BaseBenchmarkTestCase):
       random_per_page=False,
       block_size=128,
       memory_percent=2.0,
-      skip_liveness_checks_until=40,
+      skip_liveness_checks_until=skip_liveness_checks_until,
       playback=PlaybackController.default(),
       tabs=TabController.repeat(tab_count),
       action_runner_config=None,
@@ -73,36 +76,52 @@ class MemoryBenchmarkTestCase(helper.BaseBenchmarkTestCase):
   def test_run_default(self):
     self._test_run()
 
-  def _expect_tab_js(self, browser: MockBrowser, tab_index: int) -> None:
+  def test_assert_js_float(self):
+    for value, expected in ((0, 0.0), (100, 100.0), (100.5, 100.5)):
+      result = MemoryProbeContext._assert_js_float(value)
+      self.assertIsInstance(result, float)
+      self.assertEqual(result, expected)
+    for bad_value in (True, False, None, "100"):
+      with self.subTest(bad_value=bad_value):
+        with self.assertRaises(AssertionError):
+          MemoryProbeContext._assert_js_float(bad_value)
+
+  def test_run_int_timestamps_and_liveness_check(self):
+    self._test_run(
+      throw=True,
+      skip_liveness_checks_until=1,
+      int_start_times=True,
+    )
+
+  def _expect_tab_js(
+    self,
+    browser: MockBrowser,
+    tab_index: int,
+    *,
+    skip_liveness_checks_until: int = 40,
+    int_start_times: bool = False,
+  ) -> None:
     # Inject alloc.js payload.
     browser.expect_js(JsInvocation(None, "/* alloc */"))
-    # Record navigation start and performance mark timestamps.
+    # Record navigation start (int epoch ms) and performance mark timestamps.
     browser.expect_js(
       JsInvocation(
-        1000.0 + tab_index, "return window.performance.timing.navigationStart"
+        1000 + tab_index, "return window.performance.timing.navigationStart"
       )
     )
-    browser.expect_js(
-      JsInvocation(
-        100.0,
-        "return performance.getEntriesByName("
-        f"'page-loaded~{tab_index}')[0].startTime",
+    timestamp_type = int if int_start_times else float
+    for mark, start_time in (
+      ("page-loaded", 100),
+      ("allocation-start", 200),
+      ("allocation-done", 350),
+    ):
+      browser.expect_js(
+        JsInvocation(
+          timestamp_type(start_time),
+          "return performance.getEntriesByName("
+          f"'{mark}~{tab_index}')[0].startTime",
+        )
       )
-    )
-    browser.expect_js(
-      JsInvocation(
-        200.0,
-        "return performance.getEntriesByName("
-        f"'allocation-start~{tab_index}')[0].startTime",
-      )
-    )
-    browser.expect_js(
-      JsInvocation(
-        350.0,
-        "return performance.getEntriesByName("
-        f"'allocation-done~{tab_index}')[0].startTime",
-      )
-    )
     browser.expect_js(
       JsInvocation(
         None,
@@ -111,7 +130,15 @@ class MemoryBenchmarkTestCase(helper.BaseBenchmarkTestCase):
         " allocation_duration_ms: 150.0 } })",
       )
     )
-    # Record alive tabs count (liveness check skipped while tab_count <= 40).
+    if tab_index + 1 > skip_liveness_checks_until:
+      for prev_tab_index in range(tab_index + 1):
+        browser.expect_js(
+          JsInvocation(
+            1000 + prev_tab_index,
+            "return window.performance.timing.navigationStart",
+          )
+        )
+    # Record alive tabs count.
     browser.expect_js(
       JsInvocation(
         None,
@@ -120,15 +147,28 @@ class MemoryBenchmarkTestCase(helper.BaseBenchmarkTestCase):
       )
     )
 
-  def _test_run(self, throw: bool = False) -> None:
+  def _test_run(
+    self,
+    throw: bool = False,
+    skip_liveness_checks_until: int = 40,
+    int_start_times: bool = False,
+  ) -> None:
     tab_count = 2
     repetitions = 2
-    stories = self._create_stories(tab_count=tab_count)
+    stories = self._create_stories(
+      tab_count=tab_count,
+      skip_liveness_checks_until=skip_liveness_checks_until,
+    )
     for browser in self.browsers:
       for _ in range(repetitions):
         for _ in stories:
           for tab_index in range(tab_count):
-            self._expect_tab_js(browser, tab_index)
+            self._expect_tab_js(
+              browser,
+              tab_index,
+              skip_liveness_checks_until=skip_liveness_checks_until,
+              int_start_times=int_start_times,
+            )
 
     benchmark = self.benchmark_cls(stories)
     self.assertTrue(len(benchmark.describe()) > 0)

@@ -549,5 +549,40 @@ def test_devtools_frontend_selection(
   assert len(browser_dirs) == 1
 
 
+@pytest.mark.xdist_group("end2end-benchmark")
+def test_memory(test_env: TestEnv, test_chrome_name: str) -> None:
+  # - memory benchmark with minimal allocation (1 MB/tab)
+  # - exercises both _record_navigation_time and _check_liveness on real Chrome
+  with pytest.raises(SysExitException):
+    _run_cli("memory", "--help")
+  _run_cli("describe", "benchmark", "memory")
+  _run_cli(
+    "memory",
+    f"--browser={test_chrome_name}",
+    "--multiple-tab=2",
+    "--skip-liveness-checks-until=1",
+    "--memory-percent=0.001",
+    "--no-probe=perfetto",
+    "--no-probe=trace_processor",
+    "--no-splash",
+    "--cool-down-time=0",
+    "--env-validation=skip",
+    "--throw",
+    test_env=test_env,
+    auto_headless=True,
+  )
+
+  browser_dirs = _get_browser_dirs(test_env.results_dir)
+  assert len(browser_dirs) == 1
+  run_probe_files = list(
+    browser_dirs[0].glob("stories/memory/0/*/memory_probe.json")
+  )
+  assert len(run_probe_files) == 1
+  probe_data = json.loads(run_probe_files[0].read_text(encoding="utf-8"))
+  assert probe_data["playback_0/final_surviving_tabs_count"] == 2
+  assert probe_data["playback_0/alive_tabs_by_tab_index/0"] == 1
+  assert probe_data["playback_0/alive_tabs_by_tab_index/1"] == 2
+
+
 if __name__ == "__main__":
   test_helper.run_pytest(__file__)
