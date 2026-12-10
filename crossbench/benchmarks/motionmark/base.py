@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, override
 from crossbench.benchmarks.base import PressBenchmark
 
 if TYPE_CHECKING:
+  from crossbench.device_config import RequiredDeviceConfig
+  from crossbench.plt.base import Platform
   from crossbench.runner.runner import Runner
 
 
@@ -21,6 +23,16 @@ class MotionMarkBenchmark(PressBenchmark):
   @override
   def base_name(cls) -> str:
     return "motionmark"
+
+  @override
+  def required_device_config(
+    self, platform: Platform
+  ) -> RequiredDeviceConfig | None:
+    # According to the official MotionMark documentation
+    # (https://browserbench.org/MotionMark1.3/about.html):
+    # "To achieve consistent results on mobile devices, put the device in
+    # landscape orientation."
+    return platform.landscape_device_config()
 
   @override
   def setup(self, runner: Runner) -> None:

@@ -62,7 +62,11 @@ if TYPE_CHECKING:
   from crossbench.action_runner.virtual_device.virtual_device_config import (
     VirtualDeviceConfig,
   )
-  from crossbench.device_config import DeviceConfigKeyPath, DeviceConfigMap
+  from crossbench.device_config import (
+    DeviceConfigKeyPath,
+    DeviceConfigMap,
+    RequiredDeviceConfig,
+  )
   from crossbench.plt.details import CpuDetails, OsDetails, PythonDetails
   from crossbench.plt.display_info import (
     DisplayInfo,
@@ -458,6 +462,13 @@ class Platform(abc.ABC):
     """
     del value
     raise ValueError(f"Cannot set device config {'.'.join(key_path)!r}.")
+
+  def landscape_device_config(self) -> RequiredDeviceConfig | None:
+    """Returns the device config that locks the display to landscape, if any.
+
+    Returns None on platforms whose display orientation is left alone.
+    """
+    return None
 
   @functools.lru_cache(maxsize=1)
   def system_details(self) -> JsonDict:

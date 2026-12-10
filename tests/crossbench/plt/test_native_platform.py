@@ -817,6 +817,9 @@ class BaseNativePlatformTestCase(unittest.TestCase):
   def test_is_desktop(self) -> None:
     self.assertTrue(self.platform.is_desktop)
 
+  def test_landscape_device_config(self) -> None:
+    self.assertIsNone(self.platform.landscape_device_config())
+
 
 class PosixNativePlatformTestCase(BaseNativePlatformTestCase):
   platform: PosixPlatform

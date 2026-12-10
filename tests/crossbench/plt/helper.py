@@ -114,6 +114,9 @@ class BaseMockPlatformTestCase(CrossbenchFakeFsTestCase, metaclass=abc.ABCMeta):
       not (self.platform.is_android or self.platform.is_ios),
     )
 
+  def test_landscape_device_config(self) -> None:
+    self.assertIsNone(self.platform.landscape_device_config())
+
   def test_get_active_tasks(self) -> None:
     self.assertEqual(self.platform.get_active_tasks(), [])
 

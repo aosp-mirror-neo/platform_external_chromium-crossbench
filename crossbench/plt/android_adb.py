@@ -53,6 +53,7 @@ from crossbench.action_runner.keyboard_layout import (
 from crossbench.benchmarks.loading.point import Point
 from crossbench.browsers.chromium.devtools import DevToolsRemoteClient
 from crossbench.config import ConfigEnum
+from crossbench.device_config import RequiredDeviceConfig
 from crossbench.flags.base import Flags, FlagsData
 from crossbench.helper.size import Size
 from crossbench.helper.wait import WaitRange
@@ -163,11 +164,26 @@ _USER_SECTION_RE: Final[re.Pattern[str]] = re.compile(r"^User UserInfo\{(\d+):")
 _GOOGLE_ACCOUNT_RE: Final[re.Pattern[str]] = re.compile(
   r"Account \{name=([^,]+),\s*type=com\.google\}"
 )
+
 # https://developer.android.com/reference/android/media/AudioManager#STREAM_MUSIC
 _AUDIO_STREAM_MUSIC: Final[str] = "3"
 _THERMAL_STATUS_RE: Final[re.Pattern[str]] = re.compile(
   r"Thermal Status: (?P<status>\d+)"
 )
+
+# android.view.Surface rotation values (quarter turns from natural).
+# https://developer.android.com/reference/android/view/Surface#ROTATION_0
+_ROTATION_0: Final[int] = 0
+_ROTATION_90: Final[int] = 1
+_ROTATION_180: Final[int] = 2
+_ROTATION_270: Final[int] = 3
+
+# Settings.System.ACCELEROMETER_ROTATION value for rotation lock.
+_ACCELEROMETER_ROTATION_LOCKED: Final[int] = 0
+
+# RequiredDeviceConfig token for an absent setting (defaults to 0 in AOSP
+# DisplayRotation for both accelerometer_rotation and user_rotation).
+_SETTING_UNSET: Final[str] = "null"
 
 # Template for Perfetto config to capture Java heaps.
 ANDROID_JAVA_HPROF_PERFETTO_CFG: Final = """buffers {{
@@ -2048,6 +2064,61 @@ class AndroidAdbPlatform(
     height = displays.root_window_container.window_container.configuration_container.full_configuration.window_configuration.max_bounds.bottom
 
     return DisplayResolution(width, height)
+
+  @override
+  def landscape_device_config(self) -> RequiredDeviceConfig | None:
+    # Android Desktop devices are not covered yet, and are left as they are.
+    if self.is_desktop:
+      return None
+    if self._is_naturally_landscape_display():
+      landscape_rotations: tuple[int | str, ...] = (
+        _ROTATION_0,
+        _ROTATION_180,
+        _SETTING_UNSET,
+      )
+    else:
+      landscape_rotations = (_ROTATION_90, _ROTATION_270)
+    return RequiredDeviceConfig.parse(
+      {
+        "android": {
+          "settings": {
+            "system": {
+              "accelerometer_rotation": (
+                _ACCELEROMETER_ROTATION_LOCKED,
+                _SETTING_UNSET,
+              ),
+              "user_rotation": landscape_rotations,
+            },
+          },
+        },
+      }
+    )
+
+  def _is_naturally_landscape_display(self) -> bool:
+    displays_bytes: bytes = self.adb.dumpsys_bytes(
+      "window", "displays", "--proto"
+    )
+    displays: windowmanagerservice_pb2.WindowManagerServiceDumpProto = (
+      windowmanagerservice_pb2.WindowManagerServiceDumpProto()
+    )
+    displays.ParseFromString(displays_bytes)
+    display: windowmanagerservice_pb2.DisplayContentProto | None = next(
+      (
+        c.display_content
+        for c in displays.root_window_container.window_container.children
+        if c.HasField("display_content") and c.display_content.id == 0
+      ),
+      None,
+    )
+    if display is None:
+      raise ValueError("Default display (id=0) not found in window displays.")
+    width: int = display.display_info.logical_width
+    height: int = display.display_info.logical_height
+    if width <= 0 or height <= 0:
+      raise ValueError(f"Invalid logical display dimensions: {width}x{height}.")
+    if display.display_rotation.rotation in (_ROTATION_90, _ROTATION_270):
+      width, height = height, width
+    return width > height
 
   @override
   def get_ui_element_rect(

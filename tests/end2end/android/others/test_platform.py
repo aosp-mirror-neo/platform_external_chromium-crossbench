@@ -7,6 +7,7 @@ from typing import override
 import pytest
 
 from crossbench import plt
+from crossbench.device_config import RequiredDeviceConfig
 from crossbench.plt.android_adb import Adb, AndroidAdbPlatform
 from crossbench.plt.remote import RemotePopen
 from tests import test_helper
@@ -47,6 +48,29 @@ class AndroidAdbPlatformTestCase(PosixNativePlatformTestCase):
   @override
   def test_is_desktop(self) -> None:
     self.assertIsInstance(self.platform.is_desktop, bool)
+
+  @override
+  def test_landscape_device_config(self) -> None:
+    if self.platform.is_desktop:
+      self.assertIsNone(self.platform.landscape_device_config())
+      return
+    # We don't know whether the test device is naturally landscape or portrait.
+    expected: list[RequiredDeviceConfig] = [
+      RequiredDeviceConfig.parse(
+        {
+          "android": {
+            "settings": {
+              "system": {
+                "accelerometer_rotation": [0, "null"],
+                "user_rotation": user_rotation,
+              }
+            }
+          }
+        }
+      )
+      for user_rotation in ([0, 2, "null"], [1, 3])
+    ]
+    self.assertIn(self.platform.landscape_device_config(), expected)
 
   def test_home(self):
     if self.adb.has_root():

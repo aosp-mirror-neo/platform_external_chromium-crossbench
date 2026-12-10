@@ -47,6 +47,7 @@ from crossbench.action_runner.virtual_device.virtual_device_config import (
 )
 from crossbench.benchmarks.loading.point import Point
 from crossbench.cli.config.secrets import GoogleUsernamePassword
+from crossbench.device_config import RequiredDeviceConfig
 from crossbench.helper.size import Size
 from crossbench.helper.version import VersionParseError
 from crossbench.helper.wait import WaitRange
@@ -76,7 +77,10 @@ from crossbench.plt.thermal import ThermalStatus
 from tests import test_helper
 from tests.crossbench.mock_helper import ShResult, ShResultType, WinMockPlatform
 from tests.crossbench.plt.helper import BasePosixMockPlatformTestCase
-from third_party.protoc import activitymanagerservice_pb2
+from third_party.protoc import (
+  activitymanagerservice_pb2,
+  windowmanagerservice_pb2,
+)
 
 ADB_DEVICE_SAMPLE_OUTPUT: Final = (
   "List of devices attached\n"
@@ -391,6 +395,55 @@ class BaseAndroidAdbMockPlatformTestCase(BasePosixMockPlatformTestCase):
       "getprop ro.build.characteristics", result="desktop,nosdcard"
     )
     self.assertTrue(self.platform.is_desktop)
+
+  def _create_displays_proto(
+    self, *displays: tuple[int, int, int, int]
+  ) -> bytes:
+    """Builds a WindowManagerServiceDumpProto from (id, w, h, rotation)."""
+    dump: windowmanagerservice_pb2.WindowManagerServiceDumpProto = (
+      windowmanagerservice_pb2.WindowManagerServiceDumpProto()
+    )
+    wc: windowmanagerservice_pb2.WindowContainerProto = (
+      dump.root_window_container.window_container
+    )
+    for display_id, width, height, rotation in displays:
+      dc: windowmanagerservice_pb2.DisplayContentProto = (
+        wc.children.add().display_content
+      )
+      dc.id = display_id
+      dc.display_info.logical_width = width
+      dc.display_info.logical_height = height
+      dc.display_rotation.rotation = rotation
+    return dump.SerializeToString()
+
+  def _locked_rotation_config(
+    self, user_rotation: list[int | str]
+  ) -> RequiredDeviceConfig:
+    """Returns the device config that locks rotation to user_rotation."""
+    return RequiredDeviceConfig.parse(
+      {
+        "android": {
+          "settings": {
+            "system": {
+              "accelerometer_rotation": [0, "null"],
+              "user_rotation": user_rotation,
+            }
+          }
+        }
+      }
+    )
+
+  @override
+  def test_landscape_device_config(self) -> None:
+    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
+    self.expect_sh(
+      "dumpsys window displays --proto",
+      result=self._create_displays_proto((0, 1080, 2404, 0)),
+    )
+    self.assertEqual(
+      self.platform.landscape_device_config(),
+      self._locked_rotation_config([1, 3]),
+    )
 
 
 class AndroidAdbOnWinMockPlatformTestCase(BaseAndroidAdbMockPlatformTestCase):
@@ -1410,6 +1463,89 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     self.assertEqual(resolution, DisplayResolution(1920, 1080))
     self.assertEqual(resolution.width, 1920)
     self.assertEqual(resolution.height, 1080)
+
+  def test_landscape_device_config_desktop(self) -> None:
+    self.expect_sh(
+      "getprop ro.build.characteristics", result="desktop,nosdcard"
+    )
+    self.assertIsNone(self.platform.landscape_device_config())
+
+  def test_landscape_device_config_missing_default_display(self) -> None:
+    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
+    for proto in (
+      self._create_displays_proto(),
+      self._create_displays_proto((1, 1920, 1200, 0)),
+    ):
+      with self.subTest(proto_len=len(proto)):
+        self.expect_sh("dumpsys window displays --proto", result=proto)
+        with self.assertRaisesRegex(ValueError, "Default display"):
+          self.platform.landscape_device_config()
+
+  def test_landscape_device_config_invalid_dimensions(self) -> None:
+    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
+    for width, height in ((0, 0), (1920, 0), (0, 1080)):
+      with self.subTest(width=width, height=height):
+        self.expect_sh(
+          "dumpsys window displays --proto",
+          result=self._create_displays_proto((0, width, height, 0)),
+        )
+        with self.assertRaisesRegex(
+          ValueError, "Invalid logical display dimensions"
+        ):
+          self.platform.landscape_device_config()
+
+  def test_landscape_device_config_naturally_portrait(self) -> None:
+    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
+    cases: tuple[tuple[int, int, int], ...] = (
+      (1080, 2404, 0),
+      (2404, 1080, 1),
+      (1080, 2404, 2),
+      (2404, 1080, 3),
+    )
+    for width, height, rotation in cases:
+      with self.subTest(width=width, height=height, rotation=rotation):
+        self.expect_sh(
+          "dumpsys window displays --proto",
+          result=self._create_displays_proto((0, width, height, rotation)),
+        )
+        self.assertEqual(
+          self.platform.landscape_device_config(),
+          self._locked_rotation_config([1, 3]),
+        )
+
+  def test_landscape_device_config_naturally_landscape(self) -> None:
+    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
+    cases: tuple[tuple[int, int, int], ...] = (
+      (1920, 1200, 0),
+      (1200, 1920, 1),
+      (1920, 1200, 2),
+      (1200, 1920, 3),
+    )
+    for width, height, rotation in cases:
+      with self.subTest(width=width, height=height, rotation=rotation):
+        self.expect_sh(
+          "dumpsys window displays --proto",
+          result=self._create_displays_proto((0, width, height, rotation)),
+        )
+        self.assertEqual(
+          self.platform.landscape_device_config(),
+          self._locked_rotation_config([0, 2, "null"]),
+        )
+
+  def test_landscape_device_config_uses_default_display(self) -> None:
+    self.expect_sh("getprop ro.build.characteristics", result="nosdcard")
+    self.expect_sh(
+      "dumpsys window displays --proto",
+      result=self._create_displays_proto(
+        (1, 1920, 1200, 0),
+        (0, 1600, 2560, 0),
+        (10, 1920, 1080, 0),
+      ),
+    )
+    self.assertEqual(
+      self.platform.landscape_device_config(),
+      self._locked_rotation_config([1, 3]),
+    )
 
   def test_user_id(self):
     self.expect_sh("am get-current-user", result="10")
