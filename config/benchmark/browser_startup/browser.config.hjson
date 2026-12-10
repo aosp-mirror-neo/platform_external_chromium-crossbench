@@ -3,12 +3,9 @@
     "baseline": {
       "browser": "chrome"
     }
-    // Keep in sync with `chrome/browser/ui/webui/webui_toolbar/scripts/enabled.sh`
-    // and `tools/perf/core/bot_platforms.py` in Chromium (via
-    // `generate_chrome_flags.py --update-crossbench`).
     "initial_webui": {
       "browser": "chrome"
-      "flags": "--enable-features=BypassOutdatedSurfaceActivation,DeferBackgroundTabLoadsWhileVisiblePageLoads,DeferHistoryBackendInit,DeferLayoutDuringBrowserStartup,DeferSessionStorageScavengingOnStartup,DeferSpellcheckInitialization,GpuPersistentCacheAsyncInitialize,GtkCacheNavButtonIcons,GtkPrefetchNavButtonIcons,InitialWebUI,InitialWebUIChromeOptimizations,InitialWebUISurfaceSync:deadline_in_frames/12000/renderer_commit_delay_ms/100000,InitialWebUIWithoutExtensions,InitialWebUIWithoutSpellCheckForNtp,InitialWebUIWithoutTranslateForNtp,LazyKeyedServiceInstantiation,MacDeferInputContextUntilFirstPaint,MacPumpTasksBeforeFinishLaunching,OmniboxAimPopupDeferCreation,OmniboxWebUIPopupDeferCreation,OnlyUseWindowResizeHelperOnResize,OptimizeVariationsIpc,PerDependencyDeadlines,PrioritizeCompositorTaskRunnerOnStartup,PrioritizeResizeTaskRunnerOnStartup,PrioritizeWebUINavigationURLLoader,SendGPUChannelEarly,SkipIPCChannelPausingForNonGuests,TopChromeWebUIPrerendering:TopChromeWebUIPrerenderingAtStartup/false/TopChromeWebUIPrerenderingUnbound/true,TopChromeWebUISharedRenderer,WebUIBackForwardButton,WebUIBundledCodeCache,WebUIBypassMojoConnections,WebUIHomeButton,WebUIReloadButton:WebUIReloadButtonBypassLoaderThrottles/true/WebUIReloadButtonDeferBrowserViewShow/false/WebUIReloadButtonKeepVisibleUntilPaint/true/WebUIReloadButtonPrewarmWebUI/true/WebUIReloadButtonPrewarmWebUIPreNavigate/true/WebUIReloadButtonProfilePrewarming/true/WebUIReloadButtonRestartUnresponsive/true/WebUIReloadButtonRestartUnresponsiveRenderersTimeout/5s,WebUISplitTabsButton,WebUISyncDataPipeWrite,WebUIToolbarFrameEvictionOptOut,WebiumMetricsMapping:config/CjsKOUV2ZW50TGF0ZW5jeS5HZXN0dXJlU2Nyb2xsVXBkYXRlLlRvdWNoc2NyZWVuLlRvdGFsTGF0ZW5jeQooCiZQYWdlTG9hZC5JbnRlcmFjdGl2ZVRpbWluZy5JbnB1dERlbGF5Mwo4CjZHcmFwaGljcy5TbW9vdGhuZXNzLlBlcmNlbnREcm9wcGVkRnJhbWVzMy5BbGxTZXF1ZW5jZXM="
+      "flags": "--initial-webui-features=enabled"
     }
   }
 }
