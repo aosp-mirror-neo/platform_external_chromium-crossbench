@@ -131,6 +131,49 @@ class TestThermalMonitorProbe(BaseRunnerTestCase):
       self.assertIn("max_observed_status", thermal_data)
       self.assertEqual(thermal_data["max_observed_status"], 2)
 
+  def test_android_run_records_hal_temperatures(self) -> None:
+    self.fs.create_file("/usr/bin/adb", contents="adb")
+    self.platform.expect_sh(
+      "/usr/bin/adb",
+      "devices",
+      "-l",
+      result="List of devices attached\n123 device usb:0 product:a model:b",
+    )
+    adb_platform = AndroidAdbMockPlatform(
+      self.platform, adb=MockAdb(self.platform)
+    )
+    runner = self.single_story_runner(
+      browser=MockChromeAndroidStable(
+        "adb:chrome", settings=Settings(platform=adb_platform)
+      ),
+    )
+    for status, temp in ((0, 32.5), (1, 39.2)):
+      adb_platform.expect_sh(
+        "dumpsys",
+        "thermalservice",
+        result=(
+          "HAL Ready: true\n"
+          f"Thermal Status: {status}\n"
+          "Current temperatures from HAL:\n"
+          f"  Temperature{{mValue={temp}, mType=0, mName=soc_therm, mStatus=0}}\n"
+        ),
+      )
+
+    runner.run(is_dry_run=False)
+
+    self.assertTrue(runner.is_success)
+    results = runner.runs[0].results.get_by_name(ThermalMonitorProbe.NAME)
+    assert results
+    cache_temp_results = runner.cache_temperatures_groups[
+      0
+    ].results.get_by_name(ThermalMonitorProbe.NAME)
+    self.assertEqual(cache_temp_results, results)
+    with results.json.open() as f:
+      thermal_data = json.load(f)
+    self.assertEqual(thermal_data["max_observed_status"], 1)
+    self.assertAlmostEqual(thermal_data["pre_run_soc_temp_c"], 32.5)
+    self.assertAlmostEqual(thermal_data["post_run_soc_temp_c"], 39.2)
+
 
 if __name__ == "__main__":
   test_helper.run_pytest(__file__)

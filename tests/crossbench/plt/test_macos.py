@@ -84,6 +84,10 @@ class MacOsMockPlatformTestCase(
       self.platform.cpu_ticks()
     with self.assertRaises(NotImplementedError):
       self.platform.disk_io_operations()
+    with self.assertRaises(NotImplementedError):
+      self.platform.hal_temperature()
+    with self.assertRaises(NotImplementedError):
+      self.platform.get_thermal_state()
     self.assertFalse(self.platform.supports_fan_control)
     with self.platform.max_fan_speed() as pulse_fan:
       pulse_fan()

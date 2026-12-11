@@ -19,6 +19,7 @@ from crossbench.runner.cooldown import (
   CooldownTiming,
   CpuIdleCheck,
   CpuIdleGate,
+  HalTemperatureGate,
   IoIdleCheck,
   IoIdleGate,
   OsThrottledGate,
@@ -264,6 +265,27 @@ class CooldownConfigTestCase(unittest.TestCase):
       with self.subTest(invalid=invalid):
         with self.assertRaises(argparse.ArgumentTypeError):
           ThermalSteadyGate.parse(invalid)
+
+  def test_parse_hal_temperature_gate(self) -> None:
+    self.assertEqual(
+      HalTemperatureGate.parse("33.0"), HalTemperatureGate(max_temp_c=33.0)
+    )
+    self.assertEqual(
+      HalTemperatureGate.parse({"max_temp_c": 34.5}),
+      HalTemperatureGate(max_temp_c=34.5),
+    )
+    self.assertEqual(
+      CooldownGate.parse({"type": "hal_temperature", "max_temp_c": 34.5}),
+      HalTemperatureGate(max_temp_c=34.5),
+    )
+    self.assertEqual(
+      HalTemperatureGate.parse("{max_temp_c: 34.5}"),
+      HalTemperatureGate(max_temp_c=34.5),
+    )
+    for invalid in (True, 0, -5, "invalid"):
+      with self.subTest(invalid=invalid):
+        with self.assertRaises(argparse.ArgumentTypeError):
+          HalTemperatureGate.parse({"max_temp_c": invalid})
 
   def test_invalid_configs(self) -> None:
     with self.assertRaises(argparse.ArgumentTypeError):
@@ -718,6 +740,89 @@ class CooldownRunnerTestCase(BaseRunnerTestCase):
       runner.run(is_dry_run=False)
     self.assertEqual(recorded_during_cooldown, [t0])
     self.assertEqual(runner.runs[0].start_datetime, t1)
+
+  def test_hal_temperature_gate_rejects_desktop(self) -> None:
+    with self.assertRaisesRegex(ValueError, "Android"):
+      CooldownRunner(
+        CooldownConfig(gates=(HalTemperatureGate(max_temp_c=34.0),))
+      ).validate_platform(self.platform)
+
+  def test_hal_temperature_gate_waits_until_cool(self) -> None:
+    adb_platform = self._make_adb_platform()
+    runner = self.single_story_runner()
+    config = CooldownConfig(
+      min_delay=dt.timedelta(seconds=2),
+      poll_interval=dt.timedelta(seconds=1),
+      timeout=dt.timedelta(seconds=10),
+      gates=(HalTemperatureGate(max_temp_c=34.0),),
+    )
+    for temp in (37.5, 33.8):
+      adb_platform.expect_sh(
+        "dumpsys",
+        "thermalservice",
+        result=(
+          "HAL Ready: true\n"
+          "Thermal Status: 0\n"
+          "Current temperatures from HAL:\n"
+          f"  Temperature{{mValue={temp}, mType=0, mName=soc_therm, mStatus=0}}\n"
+        ),
+      )
+
+    with (
+      mock.patch.object(self.platform, "sleep") as host_sleep,
+      mock.patch.object(adb_platform, "sleep") as adb_sleep,
+    ):
+      CooldownRunner(config).wait(runner, adb_platform)
+
+    host_sleep.assert_called_once_with(dt.timedelta(seconds=2))
+    adb_sleep.assert_called_once_with(dt.timedelta(seconds=1))
+
+  def test_hal_temperature_gate_unavailable_warns_and_skips(self) -> None:
+    adb_platform = self._make_adb_platform()
+    runner = self.single_story_runner()
+    config = CooldownConfig(gates=(HalTemperatureGate(max_temp_c=34.0),))
+    for _ in range(3):
+      adb_platform.expect_sh(
+        "dumpsys", "thermalservice", result="HAL Ready: false\n"
+      )
+
+    with (
+      mock.patch.object(adb_platform, "sleep") as sleep_mock,
+      self.assertLogs(level="WARNING") as logs,
+    ):
+      CooldownRunner(config).wait(runner, adb_platform)
+
+    self.assertEqual(sleep_mock.call_count, 2)
+    self.assertTrue(any("unavailable" in msg for msg in logs.output))
+
+  def test_hal_temperature_gate_retries_transient_unavailable(self) -> None:
+    adb_platform = self._make_adb_platform()
+    runner = self.single_story_runner()
+    config = CooldownConfig(gates=(HalTemperatureGate(max_temp_c=34.0),))
+    for result in (
+      "HAL Ready: false\n",
+      "HAL Ready: false\n",
+      (
+        "HAL Ready: true\n"
+        "Thermal Status: 0\n"
+        "Current temperatures from HAL:\n"
+        "  Temperature{mValue=37.5, mType=0, mName=soc_therm, mStatus=0}\n"
+      ),
+      "HAL Ready: false\n",
+      "HAL Ready: false\n",
+      (
+        "HAL Ready: true\n"
+        "Thermal Status: 0\n"
+        "Current temperatures from HAL:\n"
+        "  Temperature{mValue=33.8, mType=0, mName=soc_therm, mStatus=0}\n"
+      ),
+    ):
+      adb_platform.expect_sh("dumpsys", "thermalservice", result=result)
+
+    with mock.patch.object(adb_platform, "sleep") as sleep_mock:
+      CooldownRunner(config).wait(runner, adb_platform)
+
+    self.assertEqual(sleep_mock.call_count, 5)
 
 
 if __name__ == "__main__":

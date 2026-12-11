@@ -572,6 +572,18 @@ class Platform(abc.ABC):
     """Best-effort context manager to hold system fans at max duty cycle."""
     yield lambda: None
 
+  def hal_temperature(self) -> float | None:
+    """Returns the HAL SoC temperature in Celsius, or None if unavailable."""
+    raise NotImplementedError(
+      f"'hal_temperature' is only available on Android, not {self.name}"
+    )
+
+  def get_thermal_state(self) -> tuple[ThermalStatus, float | None]:
+    """Returns (throttling_status, hal_soc_temp_c)."""
+    raise NotImplementedError(
+      f"'get_thermal_state' is only available on Android, not {self.name}"
+    )
+
   @abc.abstractmethod
   def uptime(self) -> dt.timedelta:
     pass

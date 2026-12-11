@@ -27,6 +27,12 @@
       //   "type": "io_idle"
       //   "window_size": 60
       // }
+
+      // Android-only unrooted HAL SoC temperature gate example:
+      // {
+      //   "type": "hal_temperature"
+      //   "max_temp_c": 34.0
+      // }
     ]
   }
 }

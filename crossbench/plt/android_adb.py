@@ -168,7 +168,17 @@ _GOOGLE_ACCOUNT_RE: Final[re.Pattern[str]] = re.compile(
 # https://developer.android.com/reference/android/media/AudioManager#STREAM_MUSIC
 _AUDIO_STREAM_MUSIC: Final[str] = "3"
 _THERMAL_STATUS_RE: Final[re.Pattern[str]] = re.compile(
-  r"Thermal Status: (?P<status>\d+)"
+  r"Thermal Status:\s*(?P<status>-?\d+)"
+)
+_HAL_TEMPERATURES_HEADER: Final[str] = "Current temperatures from HAL:"
+_HAL_SECTION_END_HEADERS: Final[tuple[str, ...]] = (
+  "Current cooling devices",
+  "Temperature static thresholds",
+  "Temperature headroom thresholds",
+)
+_HAL_SOC_THERM_RE: Final[re.Pattern[str]] = re.compile(
+  r"Temperature\{mValue=(?P<value>[^,}]+),"
+  r"\s*mType=-?\d+,\s*mName=soc_therm,\s*mStatus=-?\d+[^}]*\}"
 )
 
 # android.view.Surface rotation values (quarter turns from natural).
@@ -2589,9 +2599,43 @@ class AndroidAdbPlatform(
 
     return super().gpu_vram_used()
 
-  @override
-  def thermal_status(self) -> ThermalStatus:
-    stdout = self.sh_stdout("dumpsys", "thermalservice")
+  def _parse_thermal_status(self, stdout: str) -> ThermalStatus:
     if match := _THERMAL_STATUS_RE.search(stdout):
       return ThermalStatus(int(match["status"]))
     return ThermalStatus.UNAVAILABLE
+
+  def _parse_hal_temperature(self, stdout: str) -> float | None:
+    _, sep, hal_section = stdout.partition(_HAL_TEMPERATURES_HEADER)
+    if not sep:
+      return None
+    for end_header in _HAL_SECTION_END_HEADERS:
+      hal_section, _, _ = hal_section.partition(end_header)
+    max_temp_c: float | None = None
+    for temp_match in _HAL_SOC_THERM_RE.finditer(hal_section):
+      try:
+        value = float(temp_match["value"])
+      except ValueError:
+        continue
+      if not math.isfinite(value) or value <= 0:
+        continue
+      if max_temp_c is None or value > max_temp_c:
+        max_temp_c = value
+    return max_temp_c
+
+  @override
+  def thermal_status(self) -> ThermalStatus:
+    stdout = self.sh_stdout("dumpsys", "thermalservice")
+    return self._parse_thermal_status(stdout)
+
+  @override
+  def hal_temperature(self) -> float | None:
+    stdout = self.sh_stdout("dumpsys", "thermalservice")
+    return self._parse_hal_temperature(stdout)
+
+  @override
+  def get_thermal_state(self) -> tuple[ThermalStatus, float | None]:
+    stdout = self.sh_stdout("dumpsys", "thermalservice")
+    return (
+      self._parse_thermal_status(stdout),
+      self._parse_hal_temperature(stdout),
+    )

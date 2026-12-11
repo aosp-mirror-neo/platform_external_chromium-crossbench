@@ -29,3 +29,7 @@ class CooldownGateType(ConfigEnum):
     "io_idle",
     "Wait for /proc/diskstats block I/O transfers to settle.",
   )
+  HAL_TEMPERATURE = (
+    "hal_temperature",
+    "Wait until Android HAL thermal sensor drops to or below max_temp_c.",
+  )

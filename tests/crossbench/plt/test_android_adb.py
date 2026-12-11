@@ -1223,6 +1223,52 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     with self.assertRaises(NotImplementedError):
       self.host_platform.thermal_status()
 
+  def test_hal_temperature_and_thermal_state(self) -> None:
+    dumpsys_output = (
+      "HAL Ready: true\n"
+      "Thermal Status: 1\n"
+      "Cached temperatures:\n"
+      "  Temperature{mValue=99.9, mType=0, mName=soc_therm, mStatus=0}\n"
+      "Current temperatures from HAL:\n"
+      "  Temperature{mValue=NaN, mType=0, mName=soc_therm, mStatus=0}\n"
+      "  Temperature{mValue=31.2, mType=0, mName=soc_therm, mStatus=0}\n"
+      "  Temperature{mValue=35.4, mType=0, mName=soc_therm, mStatus=1}\n"
+      "  Temperature{mValue=Infinity, mType=0, mName=soc_therm, mStatus=0}\n"
+      "Current cooling devices from HAL:\n"
+      "  Temperature{mValue=99.0, mType=0, mName=soc_therm, mStatus=0}\n"
+    )
+    self.expect_sh("dumpsys thermalservice", result=dumpsys_output)
+    temp = self.platform.hal_temperature()
+    assert temp is not None
+    self.assertAlmostEqual(temp, 35.4)
+
+    self.expect_sh("dumpsys thermalservice", result=dumpsys_output)
+    self.assertEqual(
+      self.platform.get_thermal_state(), (ThermalStatus.LIGHT, 35.4)
+    )
+
+    invalid_temps_output = (
+      "HAL Ready: true\n"
+      "Thermal Status: 0\n"
+      "Current temperatures from HAL:\n"
+      "  Temperature{mValue=0.0, mType=0, mName=soc_therm, mStatus=0}\n"
+      "  Temperature{mValue=-5.0, mType=0, mName=soc_therm, mStatus=0}\n"
+      "  Temperature{mValue=NaN, mType=0, mName=soc_therm, mStatus=0}\n"
+    )
+    self.expect_sh("dumpsys thermalservice", result=invalid_temps_output)
+    self.assertIsNone(self.platform.hal_temperature())
+
+    self.expect_sh(
+      "dumpsys thermalservice", result="HAL Ready: false\nThermal Status: -1\n"
+    )
+    self.assertEqual(
+      self.platform.get_thermal_state(), (ThermalStatus.UNAVAILABLE, None)
+    )
+    with self.assertRaises(NotImplementedError):
+      self.host_platform.hal_temperature()
+    with self.assertRaises(NotImplementedError):
+      self.host_platform.get_thermal_state()
+
   def test_check_autobrightness(self):
     self.assertTrue(self.platform.check_autobrightness())
 

@@ -74,6 +74,8 @@ class ThermalMonitorProbe(InternalJsonResultProbe):
     if not has_results:
       return EmptyProbeResult()
 
+    # Merged group results intentionally aggregate only max_observed_status;
+    # per-run HAL temperatures stay in each individual run's JSON.
     merged_path = group.get_local_probe_result_path(self)
     with merged_path.open("w", encoding="utf-8") as f:
       json.dump({"max_observed_status": group_max_status}, f, indent=2)
@@ -125,20 +127,23 @@ class AndroidThermalMonitorProbeContext(ThermalMonitorProbeContext):
   def __init__(self, probe: ThermalMonitorProbe, run: Run) -> None:
     super().__init__(probe, run)
     self._max_observed_status: ThermalStatus = ThermalStatus.UNAVAILABLE
+    self._pre_run_soc_temp_c: float | None = None
+    self._post_run_soc_temp_c: float | None = None
 
-  def _record_thermal_status(self, phase: str) -> None:
-    current_status = self.browser_platform.thermal_status()
+  def _record_thermal_state(self, phase: str) -> float | None:
+    current_status, soc_temp_c = self.browser_platform.get_thermal_state()
     self._max_observed_status = max(self._max_observed_status, current_status)
     logging.debug("Thermal throttling %s run: %s", phase, current_status.name)
+    return soc_temp_c
 
   @override
   def start(self) -> None:
     super().start()
-    self._record_thermal_status("before")
+    self._pre_run_soc_temp_c = self._record_thermal_state("before")
 
   @override
   def teardown(self) -> ProbeResult:
-    self._record_thermal_status("after")
+    self._post_run_soc_temp_c = self._record_thermal_state("after")
     # TODO(crbug.com/374737038): After crbug.com/374737038 is done, raise an
     # exception here if max status was at threshold or higher. This will
     # register the run as a failure to process it correctly later.
@@ -147,4 +152,11 @@ class AndroidThermalMonitorProbeContext(ThermalMonitorProbeContext):
   @override
   def to_json(self, actions: Actions) -> Json:
     del actions
-    return {"max_observed_status": self._max_observed_status.value}
+    result: dict[str, Json] = {
+      "max_observed_status": self._max_observed_status.value,
+    }
+    if self._pre_run_soc_temp_c is not None:
+      result["pre_run_soc_temp_c"] = self._pre_run_soc_temp_c
+    if self._post_run_soc_temp_c is not None:
+      result["post_run_soc_temp_c"] = self._post_run_soc_temp_c
+    return result
