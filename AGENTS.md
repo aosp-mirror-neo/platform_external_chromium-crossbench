@@ -91,6 +91,14 @@ If running `./cb.py` fails, try the following:
   all the results at once, so you can fix every reported issue in a single
   pass instead of discovering them one at a time.
 
+# Gerrit CL Uploads
+- Be mindful of reviewers' and watchers' inboxes while iterating on CLs.
+  Default to `git cl upload -o notify=NONE` (and omit `-s` / `--send-mail`)
+  when uploading intermediate patchsets, rebases, or feedback fixes, as Gerrit
+  otherwise emails participants on every upload to a ready CL. Leave notifying
+  reviewers to intentional comments in Gerrit once the CL is ready for eyes
+  (unless the user explicitly asks to mail or submit the CL).
+
 # Running Performance Investigations
 - **Environment Validation**: When running `cb.py` automatically, it might
   block on an interactive prompt for environment validation. Use the
