@@ -3,9 +3,14 @@
 # found in the LICENSE file.
 
 import argparse
+import re
 from enum import IntEnum
+from typing import Final
 
 from crossbench.parse import ObjectParser
+
+type ThermalSensorPattern = re.Pattern[str]
+DEFAULT_HAL_SENSOR_RE: Final[ThermalSensorPattern] = re.compile(r"soc_therm")
 
 
 class ThermalStatus(IntEnum):

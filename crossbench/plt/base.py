@@ -75,7 +75,7 @@ if TYPE_CHECKING:
   )
   from crossbench.plt.process_meminfo import ProcessMeminfo
   from crossbench.plt.signals import AnySignals, Signals
-  from crossbench.plt.thermal import ThermalStatus
+  from crossbench.plt.thermal import ThermalSensorPattern, ThermalStatus
   from crossbench.plt.types import (
     CmdArg,
     PlatformKey,
@@ -572,14 +572,22 @@ class Platform(abc.ABC):
     """Best-effort context manager to hold system fans at max duty cycle."""
     yield lambda: None
 
-  def hal_temperature(self) -> float | None:
-    """Returns the HAL SoC temperature in Celsius, or None if unavailable."""
+  def hal_temperature(
+    self,
+    sensor_pattern: ThermalSensorPattern | None = None,
+  ) -> float | None:
+    """Returns max matching HAL sensor temperature in Celsius, or None."""
+    del sensor_pattern
     raise NotImplementedError(
       f"'hal_temperature' is only available on Android, not {self.name}"
     )
 
-  def get_thermal_state(self) -> tuple[ThermalStatus, float | None]:
-    """Returns (throttling_status, hal_soc_temp_c)."""
+  def get_thermal_state(
+    self,
+    sensor_pattern: ThermalSensorPattern | None = None,
+  ) -> tuple[ThermalStatus, float | None]:
+    """Returns (throttling_status, max_matching_sensor_temp_c)."""
+    del sensor_pattern
     raise NotImplementedError(
       f"'get_thermal_state' is only available on Android, not {self.name}"
     )

@@ -1057,6 +1057,7 @@ class WebPowerBenchmarkBaseTestCase(BaseWebPowerBenchmarkTestCase):
     browser.driver_logging = False
     browser.label = "mock_label"
     browser.attributes.return_value = BrowserAttributes.CHROMIUM_BASED
+    browser.platform.is_android = False
 
     runner = Runner(
       out_dir=self.out_dir,
@@ -1097,6 +1098,7 @@ class WebPowerSetupProbesTestCase(WebPowerBenchmarkBaseTestCase):
     self.mock_browser.driver_logging = False
     self.mock_browser.label = "mock_label"
     self.mock_browser.attributes.return_value = BrowserAttributes.CHROMIUM_BASED
+    self.mock_browser.platform.model = "mock_model"
 
   def _setup_runner(
     self,
@@ -1187,6 +1189,7 @@ class WebPowerSetupProbesTestCase(WebPowerBenchmarkBaseTestCase):
     ios_browser.driver_logging = False
     ios_browser.label = "ios_label"
     ios_browser.platform.is_ios = True
+    ios_browser.platform.is_android = False
     self.mock_browser.platform.is_ios = False
     story = MockWebPowerStory.from_site(
       "cnn", total_duration=dt.timedelta(seconds=1)

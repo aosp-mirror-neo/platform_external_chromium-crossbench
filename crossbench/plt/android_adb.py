@@ -78,7 +78,11 @@ from crossbench.plt.linux_kernel_platform_mixin import LinuxKernelPlatformMixin
 from crossbench.plt.port_manager import PortManager
 from crossbench.plt.posix import PosixVersion, RemotePosixPlatform
 from crossbench.plt.process_meminfo import ProcessMeminfo
-from crossbench.plt.thermal import ThermalStatus
+from crossbench.plt.thermal import (
+  DEFAULT_HAL_SENSOR_RE,
+  ThermalSensorPattern,
+  ThermalStatus,
+)
 from third_party.protoc import (
   activitymanagerservice_pb2,
   battery_pb2,
@@ -176,9 +180,9 @@ _HAL_SECTION_END_HEADERS: Final[tuple[str, ...]] = (
   "Temperature static thresholds",
   "Temperature headroom thresholds",
 )
-_HAL_SOC_THERM_RE: Final[re.Pattern[str]] = re.compile(
+_HAL_TEMPERATURE_RE: Final[re.Pattern[str]] = re.compile(
   r"Temperature\{mValue=(?P<value>[^,}]+),"
-  r"\s*mType=-?\d+,\s*mName=soc_therm,\s*mStatus=-?\d+[^}]*\}"
+  r"\s*mType=-?\d+,\s*mName=(?P<name>[^,}]+),\s*mStatus=-?\d+[^}]*\}"
 )
 
 # android.view.Surface rotation values (quarter turns from natural).
@@ -2604,14 +2608,22 @@ class AndroidAdbPlatform(
       return ThermalStatus(int(match["status"]))
     return ThermalStatus.UNAVAILABLE
 
-  def _parse_hal_temperature(self, stdout: str) -> float | None:
+  def _parse_hal_temperature(
+    self,
+    stdout: str,
+    sensor_pattern: ThermalSensorPattern | None = None,
+  ) -> float | None:
     _, sep, hal_section = stdout.partition(_HAL_TEMPERATURES_HEADER)
     if not sep:
       return None
     for end_header in _HAL_SECTION_END_HEADERS:
       hal_section, _, _ = hal_section.partition(end_header)
+    active_pattern = sensor_pattern or DEFAULT_HAL_SENSOR_RE
     max_temp_c: float | None = None
-    for temp_match in _HAL_SOC_THERM_RE.finditer(hal_section):
+    for temp_match in _HAL_TEMPERATURE_RE.finditer(hal_section):
+      sensor_name = temp_match["name"].strip()
+      if not active_pattern.fullmatch(sensor_name):
+        continue
       try:
         value = float(temp_match["value"])
       except ValueError:
@@ -2628,14 +2640,20 @@ class AndroidAdbPlatform(
     return self._parse_thermal_status(stdout)
 
   @override
-  def hal_temperature(self) -> float | None:
+  def hal_temperature(
+    self,
+    sensor_pattern: ThermalSensorPattern | None = None,
+  ) -> float | None:
     stdout = self.sh_stdout("dumpsys", "thermalservice")
-    return self._parse_hal_temperature(stdout)
+    return self._parse_hal_temperature(stdout, sensor_pattern)
 
   @override
-  def get_thermal_state(self) -> tuple[ThermalStatus, float | None]:
+  def get_thermal_state(
+    self,
+    sensor_pattern: ThermalSensorPattern | None = None,
+  ) -> tuple[ThermalStatus, float | None]:
     stdout = self.sh_stdout("dumpsys", "thermalservice")
     return (
       self._parse_thermal_status(stdout),
-      self._parse_hal_temperature(stdout),
+      self._parse_hal_temperature(stdout, sensor_pattern),
     )

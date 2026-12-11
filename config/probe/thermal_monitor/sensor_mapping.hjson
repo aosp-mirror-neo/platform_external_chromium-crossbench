@@ -1,0 +1,46 @@
+{
+  // Maps Android device model regexes (matched with re.fullmatch against
+  // ro.product.model) to the unrooted dumpsys thermalservice HAL sensor mName
+  // regex used for SoC/processor temperature monitoring and cool-down gating.
+  // When a sensor regex matches multiple sensors (e.g. per-core CPU[0-7]),
+  // Crossbench uses the maximum valid Celsius reading across matching sensors.
+  // Unmapped models fall back to soc_therm when present.
+
+  // Google Pixel 9 and 10 series.
+  "Pixel (?:9|9a)\\b.*": "soc_therm"
+  "Pixel (?:10|10a)\\b.*": "soc_therm"
+
+  // Samsung Galaxy S24, S25, and S26 series.
+  "SM-S921.*": "AP"
+  "SM-S926.*": "AP"
+  "SM-S928.*": "AP"
+  "SM-S931.*": "AP"
+  "SM-S936.*": "AP"
+  "SM-S937.*": "AP"
+  "SM-S938.*": "AP"
+  "SM-S941.*": "AP"
+  "SM-S942.*": "AP"
+  "SM-S946.*": "AP"
+  "SM-S947.*": "AP"
+  "SM-S948.*": "AP"
+
+  // Samsung Galaxy Z Flip 6 and 7.
+  "SM-F741.*": "AP"
+  "SM-F766.*": "AP"
+
+  // Samsung Galaxy Z Fold 5, 6, 7, and 8.
+  "SM-F946.*": "AP"
+  "SM-F956.*": "AP"
+  "SM-F966.*": "AP"
+  "SM-F976.*": "AP"
+
+  // OnePlus 12 (reports per-core CPU0..CPU7; HAL socd is battery percentage).
+  "CPH2581": "CPU[0-7]"
+
+  // vivo X200 Pro and vivo Y400 5G.
+  "V2413": "SOC"
+  "V2506": "CPU[0-7]"
+
+  // Xiaomi 15 Pro (reports per-core CPU0..CPU7).
+  "2410DPN6CC": "CPU[0-7]"
+}

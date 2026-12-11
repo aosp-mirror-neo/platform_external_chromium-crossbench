@@ -14,7 +14,7 @@ from crossbench.benchmarks.web_power.screen_brightness import (
 )
 from crossbench.browsers.attributes import BrowserAttributes
 from crossbench.cli.subcommand.describe import get_all_config_classes
-from crossbench.config import ConfigError
+from crossbench.config import ConfigError, config_dir
 from crossbench.env.runner_env import ValidationMode
 from crossbench.runner.runner import Runner
 from tests import test_helper
@@ -94,6 +94,9 @@ class WebPowerScreenBrightnessCliTestCase(BaseWebPowerBenchmarkTestCase):
 class WebPowerScreenBrightnessSetupTestCase(CrossbenchFakeFsTestCase):
   def setUp(self) -> None:
     super().setUp()
+    self.fs.add_real_directory(
+      config_dir() / "probe" / "thermal_monitor", lazy_read=True
+    )
     self.fs.add_real_file(MockWebPowerBenchmark.device_config_path())
     self.host_platform = LinuxMockPlatform()
     self.android_platform = AndroidAdbMockPlatform(

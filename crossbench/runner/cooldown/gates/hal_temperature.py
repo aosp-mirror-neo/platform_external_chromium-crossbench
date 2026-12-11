@@ -6,6 +6,7 @@ import dataclasses
 import logging
 from typing import TYPE_CHECKING, ClassVar, Final, Self, override
 
+from crossbench.cli.config.thermal_sensor_lookup import ThermalSensorResolver
 from crossbench.parse import NumberParser
 from crossbench.runner.cooldown.gates.base import CooldownCheck, CooldownGate
 from crossbench.runner.cooldown.gates.gate_type import CooldownGateType
@@ -21,37 +22,50 @@ _MAX_CONSECUTIVE_UNAVAILABLE_READS: Final[int] = 3
 
 
 class HalTemperatureCheck(CooldownCheck):
-  """Waits until Android HAL SoC temperature drops to or below max_temp_c."""
+  """Waits until mapped Android HAL sensor drops to or below max_temp_c."""
 
-  def __init__(self, max_temp_c: float) -> None:
+  def __init__(
+    self,
+    max_temp_c: float,
+    sensor_resolver: ThermalSensorResolver | None = None,
+  ) -> None:
     super().__init__()
     self._max_temp_c: Final[float] = max_temp_c
     self._consecutive_unavailable_reads: int = 0
+    self._sensor_resolver: Final[ThermalSensorResolver] = (
+      sensor_resolver or ThermalSensorResolver()
+    )
 
   @override
   def evaluate(self, elapsed: dt.timedelta, platform: Platform) -> None:
     del elapsed
-    if (temp_c := platform.hal_temperature()) is None:
+    sensor_pattern = self._sensor_resolver.resolve(platform)
+    if (temp_c := platform.hal_temperature(sensor_pattern)) is None:
       self._consecutive_unavailable_reads += 1
       if (
         self._consecutive_unavailable_reads < _MAX_CONSECUTIVE_UNAVAILABLE_READS
       ):
         logging.debug(
-          "HAL thermal sensor unavailable (%d/%d); retrying",
+          "HAL thermal sensor %s unavailable (%d/%d); retrying",
+          sensor_pattern.pattern,
           self._consecutive_unavailable_reads,
           _MAX_CONSECUTIVE_UNAVAILABLE_READS,
         )
         return
       logging.warning(
-        "COOLDOWN: HAL thermal sensor unavailable after %d consecutive reads; "
-        "skipping hal_temperature gate",
+        "COOLDOWN: HAL thermal sensor %s unavailable after %d consecutive "
+        "reads; skipping hal_temperature gate",
+        sensor_pattern.pattern,
         self._consecutive_unavailable_reads,
       )
       self.mark_done()
       return
     self._consecutive_unavailable_reads = 0
     logging.debug(
-      "HAL temperature: %.2f C (target <= %.1f C)", temp_c, self._max_temp_c
+      "HAL %s temperature: %.2f C (target <= %.1f C)",
+      sensor_pattern.pattern,
+      temp_c,
+      self._max_temp_c,
     )
     if temp_c <= self._max_temp_c:
       self.mark_done()
@@ -69,6 +83,9 @@ class HalTemperatureGate(CooldownGate):
   TYPE: ClassVar[CooldownGateType] = CooldownGateType.HAL_TEMPERATURE
 
   max_temp_c: float
+  _sensor_resolver: ThermalSensorResolver = dataclasses.field(
+    default_factory=ThermalSensorResolver, init=False, repr=False, compare=False
+  )
 
   @classmethod
   def _parse_temperature_c(cls, value: object) -> float:
@@ -105,7 +122,10 @@ class HalTemperatureGate(CooldownGate):
       raise ValueError(
         f"HAL temperature gate is only supported on Android, got {platform.name}"
       )
+    self._sensor_resolver.resolve(platform)
 
   @override
   def create_check(self) -> CooldownCheck:
-    return HalTemperatureCheck(self.max_temp_c)
+    return HalTemperatureCheck(
+      self.max_temp_c, sensor_resolver=self._sensor_resolver
+    )

@@ -824,6 +824,34 @@ class CooldownRunnerTestCase(BaseRunnerTestCase):
 
     self.assertEqual(sleep_mock.call_count, 5)
 
+  def test_hal_temperature_gate_uses_mapped_oem_sensor(self) -> None:
+    adb_platform = self._make_adb_platform()
+    runner = self.single_story_runner()
+    config = CooldownConfig(gates=(HalTemperatureGate(max_temp_c=34.0),))
+    adb_platform.expect_sh(
+      "dumpsys",
+      "thermalservice",
+      result=(
+        "HAL Ready: true\n"
+        "Thermal Status: 0\n"
+        "Current temperatures from HAL:\n"
+        "  Temperature{mValue=32.5, mType=0, mName=AP, mStatus=0}\n"
+      ),
+    )
+
+    with (
+      mock.patch.object(
+        type(adb_platform),
+        "model",
+        new_callable=mock.PropertyMock,
+        return_value="SM-S948B",
+      ),
+      mock.patch.object(adb_platform, "sleep") as sleep_mock,
+    ):
+      CooldownRunner(config).wait(runner, adb_platform)
+
+    sleep_mock.assert_not_called()
+
 
 if __name__ == "__main__":
   test_helper.run_pytest(__file__)

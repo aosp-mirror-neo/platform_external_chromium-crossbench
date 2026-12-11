@@ -8,6 +8,7 @@ import datetime as dt
 import io
 import os
 import pathlib
+import re
 import struct
 import unittest
 import zipfile
@@ -1264,6 +1265,18 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     self.assertEqual(
       self.platform.get_thermal_state(), (ThermalStatus.UNAVAILABLE, None)
     )
+    multi_sensor_output = (
+      "HAL Ready: true\n"
+      "Thermal Status: 0\n"
+      "Current temperatures from HAL:\n"
+      "  Temperature{mValue=31.0, mType=0, mName=CPU0, mStatus=0}\n"
+      "  Temperature{mValue=36.8, mType=0, mName=CPU4, mStatus=0}\n"
+      "  Temperature{mValue=45.0, mType=0, mName=BATTERY, mStatus=0}\n"
+    )
+    self.expect_sh("dumpsys thermalservice", result=multi_sensor_output)
+    multi_temp = self.platform.hal_temperature(re.compile(r"CPU[0-7]"))
+    assert multi_temp is not None
+    self.assertAlmostEqual(multi_temp, 36.8)
     with self.assertRaises(NotImplementedError):
       self.host_platform.hal_temperature()
     with self.assertRaises(NotImplementedError):

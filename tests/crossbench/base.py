@@ -220,6 +220,7 @@ class BaseCrossbenchTestCase(
     # The PLATFORM singleton is created at import time, so we need to patch
     # the counter in the base module.
     self.setup_platform_mock()
+    self.setup_config_dir(config_dir() / "probe" / "thermal_monitor")
 
     self._default_log_level = logging.getLogger().getEffectiveLevel()
     logging.getLogger().setLevel(logging.CRITICAL)

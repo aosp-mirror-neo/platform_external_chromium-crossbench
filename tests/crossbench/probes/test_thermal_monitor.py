@@ -4,8 +4,11 @@
 import argparse
 import json
 import unittest
+from unittest import mock
 
 from crossbench.browsers.settings import Settings
+from crossbench.cli.config.thermal_sensor_lookup import ThermalSensorLookup
+from crossbench.config import ConfigError
 from crossbench.plt.thermal import ThermalStatus
 from crossbench.probes.thermal_monitor import ThermalMonitorProbe
 from tests import test_helper
@@ -171,8 +174,33 @@ class TestThermalMonitorProbe(BaseRunnerTestCase):
     with results.json.open() as f:
       thermal_data = json.load(f)
     self.assertEqual(thermal_data["max_observed_status"], 1)
+    self.assertEqual(thermal_data["thermal_sensor"], "soc_therm")
     self.assertAlmostEqual(thermal_data["pre_run_soc_temp_c"], 32.5)
     self.assertAlmostEqual(thermal_data["post_run_soc_temp_c"], 39.2)
+
+  def test_validate_browser_raises_on_invalid_sensor_mapping(self) -> None:
+    self.fs.create_file("/usr/bin/adb", contents="adb")
+    self.platform.expect_sh(
+      "/usr/bin/adb",
+      "devices",
+      "-l",
+      result="List of devices attached\n123 device usb:0 product:a model:b",
+    )
+    adb_platform = AndroidAdbMockPlatform(
+      self.platform, adb=MockAdb(self.platform)
+    )
+    browser = MockChromeAndroidStable(
+      "adb:chrome", settings=Settings(platform=adb_platform)
+    )
+    probe = ThermalMonitorProbe()
+
+    with mock.patch.object(
+      ThermalSensorLookup,
+      "load_default",
+      side_effect=ConfigError("bad mapping"),
+    ):
+      with self.assertRaisesRegex(ConfigError, "bad mapping"):
+        probe.validate_browser(mock.MagicMock(), browser)
 
 
 if __name__ == "__main__":
