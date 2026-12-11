@@ -94,7 +94,15 @@ class ResultOrigin(DecoratorTargetProtocol, ProbeResultOrigin, abc.ABC):
     self, name: str, detail: Json = None, prefix: str = "crossbench-"
   ) -> None:
     self.browser_platform.trace_mark(name, prefix=prefix)
-    self.browser.performance_mark(name, detail=detail, prefix=prefix)
+    try:
+      self.browser.performance_mark(name, detail=detail, prefix=prefix)
+    except Exception as e:  # noqa: BLE001
+      logging.warning(
+        "%s: could not set performance_mark %r: %s",
+        self.browser,
+        prefix + name,
+        e,
+      )
 
   def exception_info(self, *stack_entries: str) -> ExceptionAnnotationScope:
     return self.exceptions.info(*stack_entries)

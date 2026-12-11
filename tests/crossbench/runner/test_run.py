@@ -290,6 +290,22 @@ class RunTestCase(BaseRunGroupTestCase):
       real_run.setup(is_dry_run=False)
       mock_setup_devices.assert_called_once_with(())
 
+  def test_performance_mark_ignores_browser_error(self) -> None:
+    run = self._create_run()
+    with (
+      mock.patch.object(
+        run.browser,
+        "performance_mark",
+        side_effect=ValueError("Could not execute JS: invalid session id"),
+      ),
+      self.assertLogs(level="WARNING") as cm,
+    ):
+      run.performance_mark("probe-perfetto-stop")
+    self.assertIn("crossbench-probe-perfetto-stop", self.platform.trace_marks)
+    self.assertTrue(
+      any("crossbench-probe-perfetto-stop" in msg for msg in cm.output)
+    )
+
 
 if __name__ == "__main__":
   test_helper.run_pytest(__file__)
