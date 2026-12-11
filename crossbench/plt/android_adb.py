@@ -831,6 +831,12 @@ class Adb:
             "Could not clear %s for user %s: %s", package_name, user, e
           )
 
+  def clear_debug_app(self) -> None:
+    try:
+      self.shell("am", "clear-debug-app")
+    except SubprocessError as e:
+      logging.warning("Could not clear debug app: %s", e)
+
   def is_installed(self, package_name: str) -> bool:
     if not package_name:
       raise ValueError("Got empty package name")

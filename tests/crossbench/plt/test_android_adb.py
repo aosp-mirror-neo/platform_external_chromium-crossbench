@@ -2080,6 +2080,14 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     )
     self.platform.adb.force_clear("com.example.app")
 
+  def test_clear_debug_app(self):
+    self.expect_sh("am clear-debug-app")
+    self.platform.adb.clear_debug_app()
+
+  def test_clear_debug_app_error(self):
+    self.expect_sh("am clear-debug-app", result=ShResult(returncode=1))
+    self.platform.adb.clear_debug_app()
+
   def test_killall(self):
     self.expect_sh("pkill com.example.app")
     self.platform.killall("com.example.app")

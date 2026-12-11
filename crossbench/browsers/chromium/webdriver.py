@@ -222,9 +222,18 @@ class ChromiumWebDriverAndroid(ChromiumBasedWebDriver):
       self._has_started_in_session = True
     self._backup_chrome_flags()
     self._wait_for_app_zygote_stop()
-    driver = self._start_chromedriver(
-      session, driver_path, startup_urls=startup_urls
-    )
+    try:
+      driver = self._start_chromedriver(
+        session, driver_path, startup_urls=startup_urls
+      )
+    finally:
+      # ChromeDriver sets `am set-debug-app --persistent <pkg>` so Chrome reads
+      # /data/local/tmp/chrome-command-line on user builds, and never clears it.
+      # Opening Android Developer options re-applies DEBUG_APP via
+      # setDebugApp(), which unconditionally force-stops any non-null package
+      # (b/594914045). Clearing it passes null (no force-stop) after Chrome has
+      # already read startup flags.
+      self.platform.adb.clear_debug_app()
     self._dismiss_any_os_permission_prompts()
     return driver
 

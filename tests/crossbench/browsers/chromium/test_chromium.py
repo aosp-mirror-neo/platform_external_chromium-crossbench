@@ -1361,6 +1361,36 @@ class ChromiumPathAndroidTest(BaseCrossbenchTestCase):
       self.assertEqual(mock_restore_flags.call_count, 2)
       self.assertFalse(browser._has_started_in_session)
 
+  def test_android_start_driver_clears_debug_app(self) -> None:
+    browser = self._create_android_browser("153.0.7994.0")
+    mock_session = mock.MagicMock()
+    mock_session.browser = browser
+    driver_path = pth.AnyPath("/path/to/chromedriver")
+
+    with self._patch_android_driver_start(browser):
+      browser._start_driver(mock_session, driver_path)
+      self._mock_adb.clear_debug_app.assert_called_once_with()
+      browser.teardown()
+
+  def test_android_start_driver_clears_debug_app_on_error(self) -> None:
+    browser = self._create_android_browser("153.0.7994.0")
+    mock_session = mock.MagicMock()
+    mock_session.browser = browser
+    driver_path = pth.AnyPath("/path/to/chromedriver")
+
+    with (
+      self._patch_android_driver_start(browser),
+      mock.patch.object(
+        browser,
+        "_start_chromedriver",
+        side_effect=RuntimeError("chromedriver failed"),
+      ),
+    ):
+      with self.assertRaisesRegex(RuntimeError, "chromedriver failed"):
+        browser._start_driver(mock_session, driver_path)
+      self._mock_adb.clear_debug_app.assert_called_once_with()
+      browser.teardown()
+
   def test_create_options_with_startup_urls_desktop(self) -> None:
     build_dir = pathlib.Path("/home/testuser/chrome/src/out/release")
     path = build_dir / mock_browser.MockChromium.mock_app_binary()
