@@ -17,8 +17,8 @@ Before you update any expectation in this file:
   If it does, the change is leaking into v1.1: fix the production code
   (e.g. scope the change to the newer version) instead of this file.
 - If you intend to change v1.1, update this file in the same CL, bump
-  VERSION_STRING in crossbench/benchmarks/web_power/base.py if needed,
-  and explain the change and its effect on v1.1 results in the CL
+  its _VERSION_PARTS entry in crossbench/benchmarks/web_power/base.py if
+  needed, and explain the change and its effect on v1.1 results in the CL
   description.
 - Never regenerate expected values (such as the EVEMU digest) just to
   make a failing test pass. First understand why they changed.
@@ -691,8 +691,17 @@ def _scroll_run_actions() -> tuple[_Block, ...]:
   )
 
 
+# Selecting v1.1 explicitly, as 1.1 or as the latest 1.x, must run exactly
+# the same workloads as the default.
+_V11_VERSION_ARGS: Final[tuple[tuple[str, ...], ...]] = (
+  (),
+  ("--web-power-version=1.1",),
+  ("--web-power-version=1",),
+)
+
+
 class WebPowerV11SnapshotTestCase(BaseWebPowerBenchmarkTestCase):
-  """Snapshot parity tests freezing Web Power v1.1 (1.1.17) workloads."""
+  """Snapshot parity tests freezing the Web Power v1.1 workloads."""
 
   @property
   @override
@@ -766,12 +775,13 @@ class WebPowerV11SnapshotTestCase(BaseWebPowerBenchmarkTestCase):
     self.assertEqual(normalized, _EXPECTED_V11_TAGS)
 
   def test_v11_canonical_stories(self) -> None:
-    benchmark = self._create(WebPowerBenchmark)
-    self._assert_stories(
-      benchmark,
-      _EXPECTED_V11_CANONICAL_STORIES,
-      tuple(_EXPECTED_V11_CANONICAL_STORIES),
-    )
+    for version_args in _V11_VERSION_ARGS:
+      with self.subTest(version_args=version_args):
+        self._assert_stories(
+          self._create(WebPowerBenchmark, *version_args),
+          _EXPECTED_V11_CANONICAL_STORIES,
+          tuple(_EXPECTED_V11_CANONICAL_STORIES),
+        )
 
   def test_v11_fast_mode_overrides(self) -> None:
     for benchmark_cls, expected in _EXPECTED_V11_FAST_OVERRIDES.items():
@@ -799,18 +809,22 @@ class WebPowerV11SnapshotTestCase(BaseWebPowerBenchmarkTestCase):
         names = tuple(
           f"{expected.name}-{site}" for site in expected.default_story_names
         )
-        self._assert_stories(
-          self._create(benchmark_cls), _EXPECTED_V11_CANONICAL_STORIES, names
-        )
-        self._assert_stories(
-          self._create(benchmark_cls, fast=True),
-          _EXPECTED_V11_FAST_CANONICAL_STORIES,
-          names,
-        )
+        for version_args in _V11_VERSION_ARGS:
+          with self.subTest(version_args=version_args):
+            self._assert_stories(
+              self._create(benchmark_cls, *version_args),
+              _EXPECTED_V11_CANONICAL_STORIES,
+              names,
+            )
+            self._assert_stories(
+              self._create(benchmark_cls, *version_args, fast=True),
+              _EXPECTED_V11_FAST_CANONICAL_STORIES,
+              names,
+            )
 
-  def _media_story(self) -> WebPowerMediaPlaybackStory:
+  def _media_story(self, *version_args: str) -> WebPowerMediaPlaybackStory:
     benchmark = self._create(
-      WebPowerBenchmark, "--stories=media-playback-youtube"
+      WebPowerBenchmark, "--stories=media-playback-youtube", *version_args
     )
     self.assertEqual(len(benchmark.stories), 1)
     story = benchmark.stories[0]
@@ -818,30 +832,33 @@ class WebPowerV11SnapshotTestCase(BaseWebPowerBenchmarkTestCase):
     return story
 
   def test_v11_media_playback_action_sequence(self) -> None:
-    for page_state in _V11_MEDIA_PAGE_STATES:
-      with self.subTest(page_state=page_state.name):
-        story = self._media_story()
-        recorder = _ActionRecorder(page_state.js_results)
-        run = mock.Mock()
-        run.actions.side_effect = recorder.actions
-        run.browser_platform.is_android = True
-        with (
-          mock.patch.object(
-            media_playback, "AndroidVolumeController"
-          ) as volume_controller_cls,
-          mock.patch.object(
-            WebPowerMediaPlaybackStory,
-            "_evaluate_with_gesture",
-            side_effect=recorder.evaluate_with_gesture,
-          ),
+    for version_args in _V11_VERSION_ARGS:
+      for page_state in _V11_MEDIA_PAGE_STATES:
+        with self.subTest(
+          version_args=version_args, page_state=page_state.name
         ):
-          story.setup(run)
-          story.run(run)
+          story = self._media_story(*version_args)
+          recorder = _ActionRecorder(page_state.js_results)
+          run = mock.Mock()
+          run.actions.side_effect = recorder.actions
+          run.browser_platform.is_android = True
+          with (
+            mock.patch.object(
+              media_playback, "AndroidVolumeController"
+            ) as volume_controller_cls,
+            mock.patch.object(
+              WebPowerMediaPlaybackStory,
+              "_evaluate_with_gesture",
+              side_effect=recorder.evaluate_with_gesture,
+            ),
+          ):
+            story.setup(run)
+            story.run(run)
 
-        volume_controller_cls.assert_called_once_with(run.browser_platform)
-        configure_volume = volume_controller_cls.return_value.configure_volume
-        configure_volume.assert_called_once_with(VolumeMode.ON)
-        self.assertEqual(recorder.blocks(), page_state.expected_actions)
+          volume_controller_cls.assert_called_once_with(run.browser_platform)
+          configure_volume = volume_controller_cls.return_value.configure_volume
+          configure_volume.assert_called_once_with(VolumeMode.ON)
+          self.assertEqual(recorder.blocks(), page_state.expected_actions)
 
   def _run_android_scroll(
     self, story: WebPowerScrollStory

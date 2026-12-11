@@ -9,7 +9,10 @@ from unittest import mock
 
 from crossbench import config
 from crossbench import path as pth
-from crossbench.benchmarks.web_power.base import VERSION_STRING, WebPowerStory
+from crossbench.benchmarks.web_power.base import (
+  DEFAULT_VERSION,
+  WebPowerStory,
+)
 from crossbench.benchmarks.web_power.consolidated import (
   WebPowerBenchmark,
   WebPowerConsolidatedStoryFilter,
@@ -370,7 +373,7 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
     with mock.patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
       with self.assertRaises((SystemExit, SysExitTestException)):
         parser.parse_args(["--benchmark-version"])
-      self.assertIn(VERSION_STRING, mock_stdout.getvalue())
+      self.assertIn(DEFAULT_VERSION.version_str, mock_stdout.getvalue())
 
   def test_from_cli_args_combined_options(self) -> None:
     args = self.parse_args(

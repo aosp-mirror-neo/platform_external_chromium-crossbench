@@ -5,8 +5,10 @@
 import annotationlib
 import dataclasses
 import datetime as dt
+import enum
 import functools
 import inspect
+import logging
 from typing import (
   TYPE_CHECKING,
   ClassVar,
@@ -21,7 +23,11 @@ from typing import (
 
 from crossbench import config
 from crossbench.action_runner.action.enums import WindowTarget
-from crossbench.benchmarks.base import StoryFilter, SubStoryBenchmark
+from crossbench.benchmarks.base import (
+  StoryFilter,
+  SubStoryBenchmark,
+  format_version,
+)
 from crossbench.benchmarks.web_power.probe import WebPowerProbe
 from crossbench.benchmarks.web_power.screen_brightness import (
   ScreenBrightnessResolver,
@@ -67,7 +73,55 @@ if TYPE_CHECKING:
 # - The C portion of a.b.c refers to minor, score-unaffecting changes; e.g.
 #   "quality of life" improvements, changes to the cool-off period determined
 #   not to affect thermals, etc.
-VERSION_STRING: Final[str] = "1.1.18"
+type VersionTriple = tuple[int, int, int]
+
+
+@enum.unique
+class WebPowerVersion(config.ConfigEnum):
+  """Web Power workload versions, selectable with --web-power-version.
+
+  A version is only added here once all of its workloads are implemented,
+  so every selectable version runs a complete, well-defined workload set.
+  """
+
+  V1_1 = ("1.1", "The 10-story Web Power 1.1 workloads.")
+
+  @classmethod
+  @override
+  def parse(cls, value: object) -> Self:
+    """Parses an "A.B" version (e.g. "1.1"), or "A" for the latest A.x.
+
+    The full "A.B.C" version is not accepted: C changes with score-neutral
+    fixes, so a pinned A.B.C would stop parsing at the next C bump.
+    """
+    if isinstance(value, str) and value.isdigit():
+      if latest := cls._latest_with_major(int(value)):
+        return latest
+    return super().parse(value)
+
+  @classmethod
+  def _latest_with_major(cls, major: int) -> Self | None:
+    matching = [version for version in cls if version.version_parts[0] == major]
+    return max(
+      matching, key=lambda version: version.version_parts, default=None
+    )
+
+  @property
+  def version_parts(self) -> VersionTriple:
+    return _VERSION_PARTS[self]
+
+  @property
+  def version_str(self) -> str:
+    return format_version(self.version_parts)
+
+
+# Full a.b.c version for each selectable version. Shared, score-unaffecting
+# fixes bump C on every version listed here.
+_VERSION_PARTS: Final[Mapping[WebPowerVersion, VersionTriple]] = {
+  WebPowerVersion.V1_1: (1, 1, 18),
+}
+
+DEFAULT_VERSION: Final[WebPowerVersion] = WebPowerVersion.V1_1
 
 
 # Equivalent to C++'s std::optional::value_or. The Pythonic alternative of
@@ -400,10 +454,6 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
     )
 
   @override
-  def version(self) -> VersionParts:
-    return self.parse_version(VERSION_STRING)
-
-  @override
   def required_device_config(self, platform: Platform) -> RequiredDeviceConfig:
     device_config = RequiredDeviceConfig.parse(self.device_config_path())
     if extra := self._screen_brightness_resolver.device_config(platform):
@@ -413,6 +463,17 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
   @classmethod
   def scenario_benchmarks(cls) -> tuple[type[WebPowerBenchmarkBase], ...]:
     return tuple(cls._scenario_benchmarks)
+
+  @classmethod
+  def benchmark_version_text(cls) -> str:
+    """Lists all selectable versions, marking the default."""
+    entries: list[str] = []
+    for version in WebPowerVersion:
+      entry = version.version_str
+      if version is DEFAULT_VERSION:
+        entry += " (default)"
+      entries.append(entry)
+    return ", ".join(entries)
 
   @classmethod
   def add_scenario_cli_arguments(
@@ -450,6 +511,7 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
       DEFAULT_ALLOWED_BUILD_TYPES
     ),
     screen_brightness: int | None = None,
+    web_power_version: WebPowerVersion = DEFAULT_VERSION,
   ) -> None:
     self._bits_probe: Final[BitsProbe | None] = bits_probe
     self._has_custom_network: Final[bool] = has_custom_network
@@ -460,7 +522,22 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
     self._screen_brightness_resolver: Final[ScreenBrightnessResolver] = (
       ScreenBrightnessResolver(screen_brightness)
     )
+    self._web_power_version: Final[WebPowerVersion] = web_power_version
     super().__init__(stories, action_runner_config)
+
+  @property
+  def web_power_version(self) -> WebPowerVersion:
+    """The Web Power version selected for this run."""
+    return self._web_power_version
+
+  @override
+  def version(self) -> VersionParts:
+    """Returns the version selected for this run with --web-power-version."""
+    return self._web_power_version.version_parts
+
+  @override
+  def default_out_dir_label(self) -> str:
+    return f"{self.NAME}-{self._web_power_version.version_str}"
 
   @property
   def bits_probe(self) -> BitsProbe | None:
@@ -479,6 +556,7 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
   @override
   def setup(self, runner: Runner) -> None:
     super().setup(runner)
+    logging.info("Web Power version: %s", self._web_power_version.version_str)
     self._validate_build_types(runner)
     if any(b.platform.is_ios for b in runner.browsers):
       self._validate_ios_stories(
@@ -588,7 +666,23 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
     assert isinstance(filter_parser, CBArgumentParser)
     parser = filter_parser
     parser.add_argument(
-      "--benchmark-version", action="version", version=f"{VERSION_STRING}"
+      "--benchmark-version",
+      action="version",
+      version=cls.benchmark_version_text(),
+      help="Print the selectable Web Power versions and exit.",
+    )
+    parser.add_argument(
+      "--web-power-version",
+      dest="web_power_version",
+      type=WebPowerVersion.parse,
+      choices=tuple(WebPowerVersion),
+      default=DEFAULT_VERSION,
+      help=(
+        "Web Power workload version to run, as A.B (e.g. "
+        f"{DEFAULT_VERSION.value!r}), or as A for the latest A.x. "
+        f"Defaults to {DEFAULT_VERSION.value!r}. Choices:\n"
+        + WebPowerVersion.help_text(indent=2)
+      ),
     )
     parser.add_argument(
       "--bits-path",
@@ -663,6 +757,7 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
     )
     kwargs["allowed_build_types"] = args.allowed_build_types
     kwargs["screen_brightness"] = args.screen_brightness
+    kwargs["web_power_version"] = args.web_power_version
     cls._select_network(args)
     if bits_probe := cls._parse_bits_probe(args):
       kwargs["bits_probe"] = bits_probe

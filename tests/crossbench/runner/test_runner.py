@@ -241,6 +241,21 @@ class RunnerTestCase(BaseRunnerTestCase):
   def test_dry_run(self):
     self.test_run(is_dry_run=True)
 
+  def test_results_json_records_benchmark(self):
+    runner = self.default_runner()
+    with mock.patch.object(
+      type(self.benchmark), "version", return_value=(9, 8, 7)
+    ):
+      runner.run()
+      run_details = [run.details_json()["benchmark"] for run in runner.runs]
+    self.assertTrue(runner.is_success)
+    expected = {"name": self.benchmark.NAME, "version": "9.8.7"}
+    for details in run_details:
+      self.assertEqual(details, expected)
+    results_file = runner.out_dir / "cb.results.json"
+    with results_file.open(encoding="utf-8") as f:
+      self.assertEqual(json.load(f)["benchmark"], expected)
+
   def test_run(self, is_dry_run=False):
     runner = self.default_runner()
 

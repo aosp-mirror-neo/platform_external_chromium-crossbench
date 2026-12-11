@@ -9,7 +9,7 @@ import re
 import tempfile
 import typing
 import unittest
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, Final
 from unittest import mock
 
 import pandas as pd
@@ -17,7 +17,6 @@ import pytest
 from perfetto.trace_processor.api import TraceProcessor
 
 from crossbench import path as pth
-from crossbench.benchmarks.web_power.base import VERSION_STRING
 from crossbench.benchmarks.web_power.probe import WebPowerProbe
 from crossbench.exception import MultiException
 from crossbench.probes.bits import BitsProbe
@@ -38,14 +37,16 @@ if TYPE_CHECKING:
 from tests import test_helper
 from tests.crossbench.base import CrossbenchFakeFsTestCase
 
+# Deliberately not a real Web Power version, to show that results report the
+# version of the run rather than a hard-coded one.
+_RUN_VERSION: Final[str] = "9.8.7"
+
 
 class WebPowerProbeTestCase(CrossbenchFakeFsTestCase):
   def setUp(self):
     super().setUp()
     self.mock_benchmark = mock.MagicMock(bits_probe=None)
-    self.mock_benchmark.version.return_value = tuple(
-      map(int, VERSION_STRING.split("."))
-    )
+    self.mock_benchmark.version_str.return_value = _RUN_VERSION
     self.probe = WebPowerProbe(benchmark=self.mock_benchmark)
     self.group = mock.MagicMock()
     self.group.results = mock.MagicMock()
@@ -54,14 +55,11 @@ class WebPowerProbeTestCase(CrossbenchFakeFsTestCase):
     self.runner.has_probe.side_effect = lambda name: name == "perfetto"
     self.fs.add_real_file(WebPowerProbe.METRIC_DEFINITIONS_FILE)
 
-  def _benchmark_version_str(self) -> str:
-    return ".".join(map(str, self.mock_benchmark.version()))
-
   def _assert_log_browsers_result(self, critical_mock: mock.MagicMock) -> str:
     critical_mock.assert_called_once_with(
       "%s Benchmark (%s)\n%s scores:\n%s",
       self.probe.BENCHMARK_NAME,
-      self._benchmark_version_str(),
+      _RUN_VERSION,
       self.probe.BENCHMARK_NAME,
       mock.ANY,
     )
@@ -983,9 +981,7 @@ class WebPowerProbeMappingTestCase(CrossbenchFakeFsTestCase):
   def setUp(self):
     super().setUp()
     self.mock_benchmark = mock.MagicMock(bits_probe=None)
-    self.mock_benchmark.version.return_value = tuple(
-      map(int, VERSION_STRING.split("."))
-    )
+    self.mock_benchmark.version_str.return_value = _RUN_VERSION
     self.probe = WebPowerProbe(benchmark=self.mock_benchmark)
     self.runner = mock.MagicMock()
     # Simulate that only the "perfetto" probe is attached.

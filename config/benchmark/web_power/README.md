@@ -294,13 +294,32 @@ The version of Crossbench itself can be read using the `--version` flag:
 ```
 
 The version of the benchmark can be read using the `--benchmark-version` flag.
-Naturally, the benchmark itself must be specified (in this case, `web-power`):
+Naturally, the benchmark itself must be specified (in this case, `web-power`).
+It lists every selectable Web Power version and marks the default:
 
 ```bash
 ./cb.py web-power --benchmark-version
 ```
 
 You will typically only care about the latter (the Web Power version).
+
+### Selecting the Version
+
+All Web Power commands accept `--web-power-version` to choose which version's
+workloads to run. When omitted, it defaults to the current default version
+(`1.1`, marked `(default)` in `--benchmark-version`). It takes the `A.B`
+version, or just `A` for the latest selectable `A.x`. The full `A.B.C` version
+is not accepted, since `C` changes with score-neutral fixes:
+
+```bash
+./cb.py web-power --web-power-version=1.1
+./cb.py web-power --web-power-version=1
+```
+
+The selected version is shown in the startup banner, logged at the start of the
+run and in the scores summary, and recorded in the default results directory
+name (e.g. `results/<date>_web-power-1.1.17`, unless `--label` or `--out-dir` is
+passed) and in `cb.results.json`.
 
 ### Interpreting the Version String
 

@@ -1095,7 +1095,9 @@ class BenchmarkSubcommand(CrossbenchSubcommand):
     env_validation_mode: ValidationMode,
     timing: Timing,
   ) -> Runner:
-    runner_kwargs = self._runner_cls.kwargs_from_cli(args)
+    runner_kwargs = self._runner_cls.kwargs_from_cli(
+      args, default_label=benchmark.default_out_dir_label()
+    )
     return self._runner_cls(
       benchmark=benchmark,
       probes=probes,

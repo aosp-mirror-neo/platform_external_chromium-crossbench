@@ -165,7 +165,7 @@ class WebPowerProbe(BenchmarkProbeMixin, Probe):
     if not result or not result.csv:
       return
     scores_file = result.csv
-    version_str = ".".join(map(str, self.benchmark.version()))
+    version_str = self.benchmark.version_str()
     scores_table = tabulate(
       pd.read_csv(scores_file).to_dict(orient="list"),
       headers="keys",

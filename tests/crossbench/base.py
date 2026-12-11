@@ -361,7 +361,9 @@ class BaseCliTestCase(BaseCrossbenchTestCase):
       # Use stable mock out dir
       args.out_dir = pathlib.Path("/results")
       assert not args.out_dir.exists()
-    runner_kwargs = Runner.kwargs_from_cli(args)
+    runner_kwargs = Runner.kwargs_from_cli(
+      args, default_label=benchmark.default_out_dir_label()
+    )
     runner = Runner(
       benchmark=benchmark,
       probes=probes,

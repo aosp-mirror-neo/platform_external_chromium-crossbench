@@ -234,6 +234,9 @@ class Runner:
   def _add_output_arguments(
     cls, benchmark_cls: type[Benchmark], parser: argparse.ArgumentParser
   ) -> None:
+    # The default label comes from the benchmark instance, see
+    # Benchmark.default_out_dir_label() and kwargs_from_cli().
+    del benchmark_cls
     out_dir_group = parser.add_argument_group("Output Directory Options")
     symlink_group = out_dir_group.add_mutually_exclusive_group()
     symlink_group.add_argument(
@@ -270,10 +273,12 @@ class Runner:
       "--label",
       "--name",
       type=ObjectParser.non_empty_str,
-      default=benchmark_cls.NAME,
+      default=None,
       help=(
         "Add a name to the default output directory. "
-        "Defaults to the benchmark name"
+        "Defaults to the benchmark's default label: usually the benchmark "
+        "name, plus the selected version for benchmarks with per-run "
+        "versions (e.g. web-power-1.1.17)."
       ),
     )
     out_dir_group.add_argument(
@@ -298,12 +303,19 @@ class Runner:
     )
 
   @classmethod
-  def kwargs_from_cli(cls, args: argparse.Namespace) -> RunnerCliKwargs:
+  def kwargs_from_cli(
+    cls, args: argparse.Namespace, *, default_label: str
+  ) -> RunnerCliKwargs:
+    """Returns Runner kwargs from parsed CLI args.
+
+    default_label names the default output directory when neither --out-dir
+    nor --label was passed, typically Benchmark.default_out_dir_label().
+    """
     if args.out_dir:
       out_dir = args.out_dir
     else:
-      label = args.label
-      assert label
+      label = args.label or default_label
+      assert label, "Expected a non-empty --label or default label."
       out_dir = pth.get_out_dir(pth.ROOT_DIR, label)
     return {
       "out_dir": out_dir,

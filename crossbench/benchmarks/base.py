@@ -222,6 +222,13 @@ class Benchmark(abc.ABC):
   def action_runner_config(self) -> ActionRunnerConfig:
     return self._action_runner_config
 
+  def default_out_dir_label(self) -> str:
+    """Returns the label for the default output directory name.
+
+    Used when the user passed neither --out-dir nor --label.
+    """
+    return self.NAME
+
   def _validate_stories(self, stories: Sequence[Story]) -> list[Story]:
     assert stories, "No stories provided"
     for story in stories:

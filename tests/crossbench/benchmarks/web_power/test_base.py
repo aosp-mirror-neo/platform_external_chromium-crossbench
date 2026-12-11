@@ -15,11 +15,12 @@ from crossbench import path as pth
 from crossbench.action_runner.config import ActionRunnerConfig
 from crossbench.benchmarks.web_power import wpr_helpers
 from crossbench.benchmarks.web_power.base import (
-  VERSION_STRING,
+  DEFAULT_VERSION,
   WebPowerBenchmarkBase,
   WebPowerSiteConfig,
   WebPowerStory,
   WebPowerStoryFilter,
+  WebPowerVersion,
   _value_or,
 )
 from crossbench.benchmarks.web_power.probe import WebPowerProbe
@@ -110,6 +111,47 @@ class ValueOrTestCase(unittest.TestCase):
   def test_value_or_with_none(self) -> None:
     self.assertEqual(_value_or(None, 5), 5)
     self.assertEqual(_value_or(None, "default"), "default")
+
+
+class WebPowerVersionTestCase(unittest.TestCase):
+  def test_parse_known_version(self) -> None:
+    self.assertIs(WebPowerVersion.parse("1.1"), WebPowerVersion.V1_1)
+    self.assertIs(
+      WebPowerVersion.parse(WebPowerVersion.V1_1), WebPowerVersion.V1_1
+    )
+
+  def test_parse_major_version_is_latest(self) -> None:
+    for version in WebPowerVersion:
+      major = version.version_parts[0]
+      with self.subTest(major=major):
+        latest = max(
+          (v for v in WebPowerVersion if v.version_parts[0] == major),
+          key=lambda v: v.version_parts,
+        )
+        self.assertIs(WebPowerVersion.parse(str(major)), latest)
+
+  def test_parse_rejects_full_version(self) -> None:
+    # A.B.C would stop parsing at the next score-neutral C bump.
+    for version in WebPowerVersion:
+      with self.subTest(version=version.version_str):
+        with self.assertRaises(argparse.ArgumentTypeError):
+          WebPowerVersion.parse(version.version_str)
+
+  def test_parse_unknown_version(self) -> None:
+    for value in ("9.9", "9", "", "1.1.0", "1.1.1.1", "latest"):
+      with self.subTest(value=value):
+        with self.assertRaises(argparse.ArgumentTypeError):
+          WebPowerVersion.parse(value)
+
+  def test_default_version(self) -> None:
+    self.assertIs(DEFAULT_VERSION, WebPowerVersion.V1_1)
+
+  def test_every_version_matches_its_parts(self) -> None:
+    for version in WebPowerVersion:
+      with self.subTest(version=version.value):
+        self.assertEqual(len(version.version_parts), 3)
+        major_minor = ".".join(map(str, version.version_parts[:2]))
+        self.assertEqual(major_minor, version.value)
 
 
 class WebPowerStoryTestCase(unittest.TestCase):
@@ -488,7 +530,67 @@ class WebPowerBenchmarkBaseTestCase(BaseWebPowerBenchmarkTestCase):
     with mock.patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
       with self.assertRaises((SystemExit, SysExitTestException)):
         parser.parse_args(["--benchmark-version"])
-      self.assertIn(VERSION_STRING, mock_stdout.getvalue())
+      self.assertIn(
+        f"{DEFAULT_VERSION.version_str} (default)", mock_stdout.getvalue()
+      )
+
+  def test_web_power_version_defaults_to_default_version(self) -> None:
+    args = self.parse_args("--site", "cnn")
+    self.assertIs(args.web_power_version, DEFAULT_VERSION)
+    benchmark = MockWebPowerBenchmark.from_cli_args(args)
+    self.assertIs(benchmark.web_power_version, DEFAULT_VERSION)
+
+  def test_web_power_version_explicit(self) -> None:
+    args = self.parse_args("--site", "cnn", "--web-power-version=1.1")
+    benchmark = MockWebPowerBenchmark.from_cli_args(args)
+    self.assertIs(benchmark.web_power_version, WebPowerVersion.V1_1)
+
+  def test_web_power_version_major(self) -> None:
+    args = self.parse_args("--site", "cnn", "--web-power-version=1")
+    benchmark = MockWebPowerBenchmark.from_cli_args(args)
+    self.assertIs(benchmark.web_power_version, WebPowerVersion.parse("1"))
+
+  def test_web_power_version_full_version_fails(self) -> None:
+    full_version = DEFAULT_VERSION.version_str
+    with self.assertRaisesRegex(
+      argparse.ArgumentError, f"Unknown WebPowerVersion: '{full_version}'"
+    ):
+      self.parse_args("--site", "cnn", f"--web-power-version={full_version}")
+
+  def test_version_is_selected_version(self) -> None:
+    benchmark = MockWebPowerBenchmark.from_cli_args(
+      self.parse_args("--site", "cnn", "--web-power-version=1.1")
+    )
+    self.assertEqual(benchmark.version(), WebPowerVersion.V1_1.version_parts)
+    self.assertEqual(benchmark.version_str(), WebPowerVersion.V1_1.version_str)
+
+  def test_default_out_dir_label_includes_version(self) -> None:
+    benchmark = MockWebPowerBenchmark.from_cli_args(
+      self.parse_args("--site", "cnn")
+    )
+    self.assertEqual(
+      benchmark.default_out_dir_label(),
+      f"{MockWebPowerBenchmark.NAME}-{DEFAULT_VERSION.version_str}",
+    )
+
+  def test_web_power_version_unknown_fails(self) -> None:
+    with self.assertRaisesRegex(
+      argparse.ArgumentError, "Unknown WebPowerVersion: '9.9'"
+    ):
+      self.parse_args("--site", "cnn", "--web-power-version=9.9")
+
+  def test_web_power_version_does_not_change_stories(self) -> None:
+    default_kwargs = MockWebPowerBenchmark.kwargs_from_cli(
+      self.parse_args("--site", "cnn")
+    )
+    explicit_kwargs = MockWebPowerBenchmark.kwargs_from_cli(
+      self.parse_args("--site", "cnn", "--web-power-version=1.1")
+    )
+    self.assertEqual(
+      [s.name for s in self.extract_stories(default_kwargs)],
+      [s.name for s in self.extract_stories(explicit_kwargs)],
+    )
+    self.assertIs(explicit_kwargs["web_power_version"], WebPowerVersion.V1_1)
 
   def test_benchmark_version(self) -> None:
     benchmark = MockWebPowerBenchmark.from_cli_args(
@@ -497,7 +599,7 @@ class WebPowerBenchmarkBaseTestCase(BaseWebPowerBenchmarkTestCase):
     version = benchmark.version()
 
     self.assertTrue(all(isinstance(part, int) for part in version))
-    self.assertEqual(benchmark.version_str(), VERSION_STRING)
+    self.assertEqual(benchmark.version_str(), DEFAULT_VERSION.version_str)
 
   def test_kwargs_from_cli_stabilization(self) -> None:
     args = self.parse_args("--site", "cnn", "--stabilization=10s")

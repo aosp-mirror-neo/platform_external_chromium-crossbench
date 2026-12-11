@@ -292,6 +292,33 @@ class BenchmarkFlagsParserTestCase(BaseCliTestCase):
       args = self.parse_args(flag)
       self.assertEqual(args.label, "custom_label")
 
+  def test_label_default_is_not_set(self) -> None:
+    self.assertIsNone(self.parse_args().label)
+
+  def test_default_label_names_out_dir(self) -> None:
+    runner_kwargs = Runner.kwargs_from_cli(
+      self.parse_args(), default_label="loading-v9"
+    )
+    self.assertTrue(runner_kwargs["out_dir"].name.endswith("_loading-v9"))
+
+  def test_explicit_label_overrides_default_label(self) -> None:
+    runner_kwargs = Runner.kwargs_from_cli(
+      self.parse_args(f"--label={LoadingBenchmark.NAME}"),
+      default_label="loading-v9",
+    )
+    self.assertTrue(runner_kwargs["out_dir"].name.endswith("_loading"))
+
+  def test_out_dir_ignores_default_label(self) -> None:
+    custom_dir = pth.LocalPath("/custom_out")
+    runner_kwargs = Runner.kwargs_from_cli(
+      self.parse_args(f"--out-dir={custom_dir}"), default_label="loading-v9"
+    )
+    self.assertEqual(runner_kwargs["out_dir"], custom_dir)
+
+  def test_empty_label_and_default_label_fails(self) -> None:
+    with self.assertRaises(AssertionError):
+      Runner.kwargs_from_cli(self.parse_args(), default_label="")
+
   def test_cache_dir(self) -> None:
     custom_cache = pth.LocalPath("/custom_cache_dir")
     args = self.parse_args(f"--cache-dir={custom_cache}")
@@ -453,7 +480,9 @@ class BenchmarkFlagsParserTestCase(BaseCliTestCase):
     self.assertEqual(
       args.required_device_config_mode, RequiredDeviceConfigMode.SET
     )
-    runner_kwargs = Runner.kwargs_from_cli(args)
+    runner_kwargs = Runner.kwargs_from_cli(
+      args, default_label=LoadingBenchmark.NAME
+    )
     self.assertEqual(
       runner_kwargs["required_device_config_mode"], RequiredDeviceConfigMode.SET
     )
@@ -462,7 +491,9 @@ class BenchmarkFlagsParserTestCase(BaseCliTestCase):
     for mode in RequiredDeviceConfigMode:
       args = self.parse_args(f"--required-device-config-mode={mode.value}")
       self.assertEqual(args.required_device_config_mode, mode)
-      runner_kwargs = Runner.kwargs_from_cli(args)
+      runner_kwargs = Runner.kwargs_from_cli(
+        args, default_label=LoadingBenchmark.NAME
+      )
       self.assertEqual(runner_kwargs["required_device_config_mode"], mode)
 
   def test_required_device_config_mode_invalid(self) -> None:
@@ -1143,6 +1174,34 @@ class BenchmarkFlagsCliTestCase(BaseCliTestCase):
   def test_label(self) -> None:
     cli, _ = self._run_loading("--label=custom_label")
     self.assertEqual(cli.args.label, "custom_label")
+
+  def test_get_runner_uses_benchmark_default_label(self) -> None:
+    cli, runner = self._run_loading("--label=custom_label")
+    subcommand = self._get_subcommand(cli)
+    with (
+      mock.patch.object(
+        LoadingBenchmark, "default_out_dir_label", return_value="loading-v9"
+      ),
+      mock.patch.object(subcommand, "_runner_cls") as runner_cls,
+    ):
+      subcommand._get_runner(
+        cli.args,
+        runner.benchmark,
+        probes=(),
+        env_config=mock.sentinel.env_config,
+        env_validation_mode=mock.sentinel.env_validation_mode,
+        timing=mock.sentinel.timing,
+      )
+    runner_cls.kwargs_from_cli.assert_called_once_with(
+      cli.args, default_label="loading-v9"
+    )
+
+  def test_benchmark_version_uses_instance_version(self) -> None:
+    cli, runner = self._run_loading(f"--label={LoadingBenchmark.NAME}")
+    subcommand = self._get_subcommand(cli)
+    self.assertEqual(subcommand.benchmark_version(runner.benchmark), "default")
+    with mock.patch.object(LoadingBenchmark, "version", return_value=(9, 8)):
+      self.assertEqual(subcommand.benchmark_version(runner.benchmark), "v9.8")
 
   def test_cache_dir(self) -> None:
     custom_cache = pth.LocalPath("/custom_cache_dir")
