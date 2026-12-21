@@ -5,6 +5,7 @@
       "queries": [
         "wv_scroll_jank"
       ]
+      "symbolize_profile": false
     }
     "perfetto": {
       "textproto": "syshealth_plus_webview"
