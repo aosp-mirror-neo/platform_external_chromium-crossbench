@@ -15,7 +15,12 @@ from crossbench.action_runner.action.action import (
   Action,
 )
 from crossbench.action_runner.action.action_type import ActionType
-from crossbench.action_runner.action.agent import AgentAction
+from crossbench.action_runner.action.agent import (
+  AgentAction,
+  AgentControllerConfig,
+  AgentControllerType,
+  GeminiAgentControllerConfig,
+)
 from crossbench.action_runner.action.all import ACTIONS_TUPLE
 from crossbench.action_runner.action.click import ClickAction
 from crossbench.action_runner.action.close_all_apps import CloseAllAppsAction
@@ -2122,32 +2127,32 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
   def test_parse_agent_default(self) -> None:
     config_dict: dict[str, object] = {
       "action": "agent",
-      "prompt": "Navigate to example.com and click the first link",
+      "controller": {
+        "type": "gemini",
+        "prompt": "Navigate to example.com and click the first link",
+      },
     }
     action = AgentAction.parse_dict(config_dict)
     self.assertEqual(action.TYPE, ActionType.AGENT)
-    self.assertEqual(
-      action.prompt, "Navigate to example.com and click the first link"
-    )
-    self.assertEqual(action.model, "gemini-3.8-flash")
-    self.assertEqual(action.temperature, 1.0)
-    self.assertEqual(action.max_steps, 25)
-    self.assertEqual(action.duration, dt.timedelta(minutes=5))
     self.assertEqual(action.settle_delay, dt.timedelta(seconds=1))
-    self.assertTrue(action.stop_on_done)
-    self.assertEqual(action.max_history_screenshots, 3)
-    self.assertEqual(action.thinking_budget, 256)
+    self.assertIsInstance(action.controller, GeminiAgentControllerConfig)
+    controller = cast(GeminiAgentControllerConfig, action.controller)
+    self.assertEqual(controller.controller_type, AgentControllerType.GEMINI)
+    self.assertEqual(
+      controller.prompt, "Navigate to example.com and click the first link"
+    )
+    self.assertEqual(controller.model, "gemini-3.8-flash")
+    self.assertEqual(controller.temperature, 1.0)
+    self.assertEqual(controller.max_steps, 25)
+    self.assertEqual(controller.duration, dt.timedelta(minutes=5))
+    self.assertTrue(controller.stop_on_done)
+    self.assertEqual(controller.max_history_screenshots, 3)
+    self.assertEqual(controller.thinking_budget, 256)
     action.validate()
 
     action_2 = AgentAction.parse_dict(dict(action.to_json()))
     self.assertEqual(action, action_2)
     action_2.validate()
-
-    action_from_str = AgentAction.parse(
-      "Navigate to example.com and click the first link"
-    )
-    self.assertEqual(action, action_from_str)
-    action_from_str.validate()
 
   def test_parse_agent_aliases(self) -> None:
     for prompt_alias in ("instructions", "goal"):
@@ -2155,35 +2160,69 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
         action = AgentAction.parse_dict(
           {
             "action": "agent",
-            prompt_alias: "Explore page",
-            "steps": 12,
-            "temp": 0.5,
-            "max_screenshots": 4,
-            "duration": "2m",
+            "controller": {
+              "type": "gemini",
+              prompt_alias: "Explore page",
+              "steps": 12,
+              "temp": 0.5,
+              "max_screenshots": 4,
+              "duration": "2m",
+            },
           }
         )
-        self.assertEqual(action.prompt, "Explore page")
-        self.assertEqual(action.max_steps, 12)
-        self.assertEqual(action.temperature, 0.5)
-        self.assertEqual(action.max_history_screenshots, 4)
+        controller = cast(GeminiAgentControllerConfig, action.controller)
+        self.assertEqual(controller.prompt, "Explore page")
+        self.assertEqual(controller.max_steps, 12)
+        self.assertEqual(controller.temperature, 0.5)
+        self.assertEqual(controller.max_history_screenshots, 4)
+
+  def test_parse_agent_shorthand(self) -> None:
+    controller = AgentControllerConfig.parse("Open example.com")
+    assert isinstance(controller, GeminiAgentControllerConfig)
+    self.assertEqual(controller.prompt, "Open example.com")
+
+    direct = GeminiAgentControllerConfig.parse("Open example.com")
+    self.assertEqual(direct, controller)
+
+    action = AgentAction.parse_str("Open example.com")
+    self.assertEqual(action.controller, controller)
+
+    action_from_dict = AgentAction.parse_dict(
+      {"action": "agent", "controller": "Open example.com"}
+    )
+    self.assertEqual(action_from_dict, action)
 
   def test_parse_agent_missing_or_invalid_fields(self) -> None:
     with self.assertRaises(ValueError) as cm:
       AgentAction.parse_dict({"action": "agent"})
+    self.assertIn("controller", str(cm.exception))
+
+    with self.assertRaises(ValueError) as cm:
+      AgentAction.parse_dict(
+        {"action": "agent", "controller": {"type": "gemini"}}
+      )
     self.assertIn("prompt", str(cm.exception))
 
     with self.assertRaises(ValueError):
-      AgentAction.parse_dict({"action": "agent", "prompt": ""})
+      AgentAction.parse_dict(
+        {"action": "agent", "controller": {"type": "gemini", "prompt": ""}}
+      )
 
     with self.assertRaises(ValueError):
       AgentAction.parse_str("")
 
     with self.assertRaises(ValueError):
+      AgentAction.parse_str("   ")
+
+    with self.assertRaises(ValueError):
       AgentAction.parse_dict(
         {
           "action": "agent",
-          "prompt": "Zero steps",
-          "max_steps": 0,
+          "controller": {
+            "type": "gemini",
+            "prompt": "Zero steps",
+            "max_steps": 0,
+          },
         }
       )
 
@@ -2191,40 +2230,54 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
       AgentAction.parse_dict(
         {
           "action": "agent",
-          "prompt": "Zero duration",
-          "duration": "0s",
+          "controller": {
+            "type": "gemini",
+            "prompt": "Zero duration",
+            "duration": "0s",
+          },
         }
       )
 
     with self.assertRaises(ValueError):
       AgentAction.parse_dict(
-        {"action": "agent", "prompt": "Test", "thinking_budget": -2}
+        {
+          "action": "agent",
+          "controller": {
+            "type": "gemini",
+            "prompt": "Test",
+            "thinking_budget": -2,
+          },
+        }
       )
 
   def test_parse_agent_custom(self) -> None:
     config_dict: dict[str, object] = {
       "action": "agent",
-      "prompt": "Search for documentation",
-      "model": "gemini-2.5-pro",
-      "temperature": 1.6,
-      "max_steps": 40,
-      "duration": "10m",
       "settle_delay": "2s",
-      "stop_on_done": False,
-      "max_history_screenshots": 5,
-      "thinking_budget": 0,
+      "controller": {
+        "type": "gemini",
+        "prompt": "Search for documentation",
+        "model": "gemini-2.5-pro",
+        "temperature": 1.6,
+        "max_steps": 40,
+        "duration": "10m",
+        "stop_on_done": False,
+        "max_history_screenshots": 5,
+        "thinking_budget": 0,
+      },
     }
     action = AgentAction.parse_dict(config_dict)
     self.assertEqual(action.TYPE, ActionType.AGENT)
-    self.assertEqual(action.prompt, "Search for documentation")
-    self.assertEqual(action.model, "gemini-2.5-pro")
-    self.assertEqual(action.temperature, 1.6)
-    self.assertEqual(action.max_steps, 40)
-    self.assertEqual(action.duration, dt.timedelta(minutes=10))
     self.assertEqual(action.settle_delay, dt.timedelta(seconds=2))
-    self.assertFalse(action.stop_on_done)
-    self.assertEqual(action.max_history_screenshots, 5)
-    self.assertEqual(action.thinking_budget, 0)
+    controller = cast(GeminiAgentControllerConfig, action.controller)
+    self.assertEqual(controller.prompt, "Search for documentation")
+    self.assertEqual(controller.model, "gemini-2.5-pro")
+    self.assertEqual(controller.temperature, 1.6)
+    self.assertEqual(controller.max_steps, 40)
+    self.assertEqual(controller.duration, dt.timedelta(minutes=10))
+    self.assertFalse(controller.stop_on_done)
+    self.assertEqual(controller.max_history_screenshots, 5)
+    self.assertEqual(controller.thinking_budget, 0)
     action.validate()
 
     action_2 = AgentAction.parse_dict(dict(action.to_json()))
@@ -2236,10 +2289,13 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
       AgentAction.parse_dict(
         {
           "action": "agent",
-          "prompt": "Invalid temp",
-          "max_steps": 10,
-          "duration": "1m",
-          "temperature": 2.5,
+          "controller": {
+            "type": "gemini",
+            "prompt": "Invalid temp",
+            "max_steps": 10,
+            "duration": "1m",
+            "temperature": 2.5,
+          },
         }
       )
 
@@ -2250,16 +2306,21 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
     action = AgentAction.parse_dict(
       {
         "action": "agent",
-        "prompt": str(prompt_file),
+        "controller": {
+          "type": "gemini",
+          "prompt": str(prompt_file),
+        },
       }
     )
-    self.assertEqual(action.prompt, "# Task\nVisit example.com\n")
-    self.assertIsNone(action.system_prompt)
+    controller = cast(GeminiAgentControllerConfig, action.controller)
+    self.assertEqual(controller.prompt, "# Task\nVisit example.com\n")
+    self.assertIsNone(controller.system_prompt)
     action.validate()
 
     action_json: dict[str, object] = dict(action.to_json())
-    self.assertEqual(action_json["prompt"], "# Task\nVisit example.com\n")
-    self.assertNotIn("system_prompt", action_json)
+    controller_json = cast(dict[str, object], action_json["controller"])
+    self.assertEqual(controller_json["prompt"], "# Task\nVisit example.com\n")
+    self.assertNotIn("system_prompt", controller_json)
     self.assertEqual(action, AgentAction.parse_dict(action_json))
 
   def test_parse_agent_system_prompt_inline_and_file(self) -> None:
@@ -2269,28 +2330,41 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
     action = AgentAction.parse_dict(
       {
         "action": "agent",
-        "system_prompt": str(system_file),
-        "prompt": "Open example.com",
+        "controller": {
+          "type": "gemini",
+          "system_prompt": str(system_file),
+          "prompt": "Open example.com",
+        },
       }
     )
-    self.assertEqual(action.prompt, "Open example.com")
-    self.assertEqual(action.system_prompt, "## Platform Rules\nUse mouse.\n")
+    controller = cast(GeminiAgentControllerConfig, action.controller)
+    self.assertEqual(controller.prompt, "Open example.com")
+    self.assertEqual(
+      controller.system_prompt, "## Platform Rules\nUse mouse.\n"
+    )
     action.validate()
 
     action_json: dict[str, object] = dict(action.to_json())
+    controller_json = cast(dict[str, object], action_json["controller"])
     self.assertEqual(
-      action_json["system_prompt"], "## Platform Rules\nUse mouse.\n"
+      controller_json["system_prompt"], "## Platform Rules\nUse mouse.\n"
     )
     self.assertEqual(action, AgentAction.parse_dict(action_json))
 
     inline_action = AgentAction.parse_dict(
       {
         "action": "agent",
-        "system_prompt": "Inline context",
-        "prompt": "Open example.com",
+        "controller": {
+          "type": "gemini",
+          "system_prompt": "Inline context",
+          "prompt": "Open example.com",
+        },
       }
     )
-    self.assertEqual(inline_action.system_prompt, "Inline context")
+    inline_controller = cast(
+      GeminiAgentControllerConfig, inline_action.controller
+    )
+    self.assertEqual(inline_controller.system_prompt, "Inline context")
     self.assertEqual(
       inline_action, AgentAction.parse_dict(dict(inline_action.to_json()))
     )
@@ -2300,24 +2374,38 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
     whitespace_file = self.create_file("/prompts/ws.md", contents="   \n")
 
     with self.assertRaises(ValueError):
-      AgentAction.parse_dict({"action": "agent", "prompt": str(empty_file)})
-
-    with self.assertRaises(ValueError):
       AgentAction.parse_dict(
-        {"action": "agent", "prompt": str(whitespace_file)}
-      )
-
-    with self.assertRaises(ValueError):
-      AgentAction.parse_dict(
-        {"action": "agent", "prompt": "/prompts/missing.md"}
+        {
+          "action": "agent",
+          "controller": {"type": "gemini", "prompt": str(empty_file)},
+        }
       )
 
     with self.assertRaises(ValueError):
       AgentAction.parse_dict(
         {
           "action": "agent",
-          "prompt": "Inline",
-          "system_prompt": str(empty_file),
+          "controller": {"type": "gemini", "prompt": str(whitespace_file)},
+        }
+      )
+
+    with self.assertRaises(ValueError):
+      AgentAction.parse_dict(
+        {
+          "action": "agent",
+          "controller": {"type": "gemini", "prompt": "/prompts/missing.md"},
+        }
+      )
+
+    with self.assertRaises(ValueError):
+      AgentAction.parse_dict(
+        {
+          "action": "agent",
+          "controller": {
+            "type": "gemini",
+            "prompt": "Inline",
+            "system_prompt": str(empty_file),
+          },
         }
       )
 
@@ -2335,8 +2423,11 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
             actions: [
               {
                 action: agent
-                system_prompt: ./prompts/system.md
-                prompt: ./prompts/task.md
+                controller: {
+                  type: gemini
+                  system_prompt: ./prompts/system.md
+                  prompt: ./prompts/task.md
+                }
               }
             ]
           }
@@ -2348,8 +2439,11 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
     action = pages_config.pages[0].blocks[0].actions[0]
     self.assertIsInstance(action, AgentAction)
     assert isinstance(action, AgentAction)
-    self.assertEqual(action.system_prompt, "## Background\nDesktop rules.\n")
-    self.assertEqual(action.prompt, "Open example.com\n")
+    assert isinstance(action.controller, GeminiAgentControllerConfig)
+    self.assertEqual(
+      action.controller.system_prompt, "## Background\nDesktop rules.\n"
+    )
+    self.assertEqual(action.controller.prompt, "Open example.com\n")
 
   def test_all_actions_validate_on_init(self):
     for action_cls in ACTIONS_TUPLE:

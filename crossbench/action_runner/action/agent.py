@@ -2,18 +2,26 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import abc
 import dataclasses
 import datetime as dt
+import enum
 import functools
 from typing import TYPE_CHECKING, ClassVar, Final, Self, override
 
+from crossbench import exception
+from crossbench.action_runner.action.action import Action
 from crossbench.action_runner.action.action_type import ActionType
-from crossbench.action_runner.action.base_duration import BaseDurationAction
+from crossbench.config import (
+  ConfigEnum,
+  ConfigObject,
+  ConfigParser,
+  UnusedPropertiesMode,
+)
 from crossbench.parse import DurationParser, NumberParser, ObjectParser
 
 if TYPE_CHECKING:
   from crossbench.action_runner.action_runner import ActionRunner
-  from crossbench.config import ConfigParser
   from crossbench.types import JsonDict
 
 
@@ -26,30 +34,124 @@ DEFAULT_MAX_HISTORY_SCREENSHOTS: Final[int] = 3
 DEFAULT_AGENT_THINKING_BUDGET: Final[int] = 256
 
 
-@dataclasses.dataclass(frozen=True, eq=False)
-class AgentAction(BaseDurationAction):
-  """Executes a multi-turn LLM-guided interaction loop within a story.
+@enum.unique
+class AgentControllerType(ConfigEnum):
+  GEMINI = (
+    "gemini",
+    "Autonomous Gemini API conversation loop via google-genai.",
+  )
 
-  Captures screenshots on each step, sends them with execution feedback to the
-  configured Gemini model, and runs the returned Crossbench sub-actions until
-  completion, `max_steps`, or `duration` is reached.
-  """
 
-  TYPE: ClassVar[ActionType] = ActionType.AGENT
+class _ControllerTypeConfigParser(ConfigParser[AgentControllerType]):
+  def __init__(self) -> None:
+    super().__init__(
+      AgentControllerType, unused_properties_mode=UnusedPropertiesMode.IGNORE
+    )
+    self.add_argument(
+      "type",
+      type=AgentControllerType,
+      choices=AgentControllerType,
+      required=True,
+    )
 
-  prompt: str = ""
+  def new_instance_from_kwargs(
+    self, kwargs: dict[str, object]
+  ) -> AgentControllerType:
+    controller_type = kwargs["type"]
+    assert isinstance(controller_type, AgentControllerType)
+    return controller_type
+
+
+_CONTROLLER_TYPE_PARSER: Final = _ControllerTypeConfigParser()
+
+# Controller type -> ConfigObject subclass lookup.
+AGENT_CONTROLLERS: Final[
+  dict[AgentControllerType, type[AgentControllerConfig]]
+] = {}
+
+
+@dataclasses.dataclass(frozen=True)
+class AgentControllerConfig(ConfigObject, metaclass=abc.ABCMeta):
+  """Polymorphic base configuration for AgentAction controllers."""
+
+  TYPE: ClassVar[AgentControllerType]
+
+  @property
+  def controller_type(self) -> AgentControllerType:
+    return self.TYPE
+
+  @property
+  def max_steps(self) -> int | None:
+    return None
+
+  @property
+  def duration(self) -> dt.timedelta | None:
+    return None
+
+  @property
+  def stop_on_done(self) -> bool:
+    return True
+
+  @property
+  def nudge_idle_turns(self) -> bool:
+    return False
+
+  @classmethod
+  @override
+  def parse_str(cls, value: str) -> Self:
+    """Default string shorthand delegates to Gemini with `value` as prompt."""
+    if cls is not AgentControllerConfig:
+      raise ValueError(f"{cls.__name__} must be parsed from a dictionary")
+    controller_config = AGENT_CONTROLLERS[AgentControllerType.GEMINI].parse_str(
+      value
+    )
+    assert isinstance(controller_config, cls), (
+      f"Expected {cls} but got {type(controller_config)}"
+    )
+    return controller_config
+
+  @classmethod
+  @override
+  def parse_dict(cls, config: dict[str, object], **kwargs: object) -> Self:
+    controller_type: AgentControllerType = _CONTROLLER_TYPE_PARSER.parse(config)
+    target_cls = AGENT_CONTROLLERS[controller_type]
+
+    remaining = dict(config)
+    remaining.pop("type", None)
+
+    with exception.annotate_argparsing(
+      f'Parsing AgentControllerConfig ...{{ type: "{controller_type}", ...}}:'
+    ):
+      controller_config = target_cls.config_parser().parse(remaining, **kwargs)
+    assert isinstance(controller_config, cls), (
+      f"Expected {cls} but got {type(controller_config)}"
+    )
+    return controller_config
+
+  def to_json(self) -> JsonDict:
+    return {"type": str(self.TYPE)}
+
+
+@dataclasses.dataclass(frozen=True)
+class GeminiAgentControllerConfig(AgentControllerConfig):
+  """Configuration for the built-in Gemini API agent controller."""
+
+  TYPE: ClassVar[AgentControllerType] = AgentControllerType.GEMINI
+
+  prompt: str
   system_prompt: str | None = None
   model: str = DEFAULT_AGENT_MODEL
   temperature: float = DEFAULT_AGENT_TEMPERATURE
   max_steps: int = DEFAULT_AGENT_MAX_STEPS
-  settle_delay: dt.timedelta = DEFAULT_SETTLE_DELAY
+  duration: dt.timedelta = DEFAULT_AGENT_DURATION
   stop_on_done: bool = True
   max_history_screenshots: int = DEFAULT_MAX_HISTORY_SCREENSHOTS
   thinking_budget: int = DEFAULT_AGENT_THINKING_BUDGET
-  # Overrides BaseDurationAction.duration:
-  duration: dt.timedelta = dataclasses.field(
-    default=DEFAULT_AGENT_DURATION, kw_only=True
-  )
+
+  @property
+  @override
+  def nudge_idle_turns(self) -> bool:
+    return True
 
   @classmethod
   @override
@@ -60,15 +162,17 @@ class AgentAction(BaseDurationAction):
   @override
   @functools.cache
   def config_parser(cls: type[Self]) -> ConfigParser[Self]:
-    parser = super().config_parser()
+    parser = ConfigParser(
+      cls, unused_properties_mode=UnusedPropertiesMode.ERROR
+    )
     parser.add_default_argument(
       "prompt",
       aliases=("instructions", "goal"),
       type=ObjectParser.str_or_file_contents,
       required=True,
       help=(
-        "Natural-language task instructions for the agent, or a path to a "
-        "text/markdown file containing them."
+        "Natural-language task instructions for the Gemini agent, or a path "
+        "to a text/markdown file containing them."
       ),
     )
     parser.add_argument(
@@ -106,12 +210,6 @@ class AgentAction(BaseDurationAction):
       help="Maximum wall-clock duration for the agent session.",
     )
     parser.add_argument(
-      "settle_delay",
-      type=DurationParser.positive_or_zero_duration,
-      default=DEFAULT_SETTLE_DELAY,
-      help="Wait duration inserted after each non-terminal turn.",
-    )
-    parser.add_argument(
       "stop_on_done",
       type=ObjectParser.bool,
       default=True,
@@ -136,10 +234,6 @@ class AgentAction(BaseDurationAction):
     return parser
 
   @override
-  def run_with(self, action_runner: ActionRunner) -> None:
-    action_runner.agent(self)
-
-  @override
   def validate(self) -> None:
     super().validate()
     if not self.prompt.strip():
@@ -152,9 +246,7 @@ class AgentAction(BaseDurationAction):
       raise ValueError(f"{self}.model is missing")
     NumberParser.float_range(0.0, 2.0, name="temperature")(self.temperature)
     NumberParser.positive_int(self.max_steps, f"{self}.max_steps")
-    DurationParser.positive_or_zero_duration(
-      self.settle_delay, f"{self}.settle_delay"
-    )
+    DurationParser.positive_duration(self.duration, f"{self}.duration")
     NumberParser.positive_zero_int(
       self.max_history_screenshots, f"{self}.max_history_screenshots"
     )
@@ -171,8 +263,69 @@ class AgentAction(BaseDurationAction):
     details["model"] = self.model
     details["temperature"] = self.temperature
     details["max_steps"] = self.max_steps
-    details["settle_delay"] = self.settle_delay.total_seconds()
+    details["duration"] = self.duration.total_seconds()
     details["stop_on_done"] = self.stop_on_done
     details["max_history_screenshots"] = self.max_history_screenshots
     details["thinking_budget"] = self.thinking_budget
+    return details
+
+
+AGENT_CONTROLLERS[AgentControllerType.GEMINI] = GeminiAgentControllerConfig
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class AgentAction(Action):
+  """Executes a multi-turn agent-guided interaction loop within a story.
+
+  Captures screenshots on each step, sends them with execution feedback to the
+  configured `controller`, and runs the returned Crossbench sub-actions until
+  the controller completes or its configured limits are reached.
+  """
+
+  TYPE: ClassVar[ActionType] = ActionType.AGENT
+
+  controller: AgentControllerConfig
+  settle_delay: dt.timedelta = DEFAULT_SETTLE_DELAY
+
+  @classmethod
+  @override
+  def parse_str(cls, value: str) -> Self:
+    return cls.config_parser().parse_str(value)
+
+  @classmethod
+  @override
+  @functools.cache
+  def config_parser(cls: type[Self]) -> ConfigParser[Self]:
+    parser = super().config_parser()
+    parser.add_default_argument(
+      "controller",
+      type=AgentControllerConfig,
+      required=True,
+      help="Agent controller configuration (e.g. {type: 'gemini', prompt: ...}).",
+    )
+    parser.add_argument(
+      "settle_delay",
+      type=DurationParser.positive_or_zero_duration,
+      default=DEFAULT_SETTLE_DELAY,
+      help="Wait duration inserted after each non-empty turn.",
+    )
+    return parser
+
+  @override
+  def run_with(self, action_runner: ActionRunner) -> None:
+    action_runner.agent(self)
+
+  @override
+  def validate(self) -> None:
+    super().validate()
+    self.controller.validate()
+    DurationParser.positive_or_zero_duration(
+      self.settle_delay, f"{self}.settle_delay"
+    )
+
+  @override
+  def to_json(self) -> JsonDict:
+    details = super().to_json()
+    details["controller"] = self.controller.to_json()
+    details["settle_delay"] = self.settle_delay.total_seconds()
     return details

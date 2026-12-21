@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Final
 from crossbench import path as pth
 from crossbench.action_runner.action.action import Action
 from crossbench.action_runner.action.action_type import ActionType
+from crossbench.action_runner.action.agent import GeminiAgentControllerConfig
 from crossbench.action_runner.action.click import ClickAction
 from crossbench.action_runner.action.mouse_move import MouseMoveAction
 from crossbench.action_runner.action.position import PositionConfig
@@ -198,22 +199,28 @@ class AgentDriver:
     return ACTIONS_REFERENCE_PATH.read_text(encoding="utf-8").strip()
 
   def _create_default_client(self) -> LlmConversationClient:
-    extra_system_prompt = ""
-    if system_prompt := self._action.system_prompt:
-      extra_system_prompt = f"\n{system_prompt.strip()}\n"
-    system_instruction = self._system_instruction_template.substitute(
-      system_prompt=extra_system_prompt,
-      prompt=self._action.prompt.strip(),
-      actions_reference=self._actions_reference,
-    )
-    return LlmConversationClient(
-      model=self._action.model,
-      system_instruction=system_instruction,
-      temperature=self._action.temperature,
-      api_key=self._resolve_api_key(),
-      max_history_screenshots=self._action.max_history_screenshots,
-      thinking_budget=self._action.thinking_budget,
-    )
+    match self._action.controller:
+      case GeminiAgentControllerConfig() as cfg:
+        extra_system_prompt = ""
+        if system_prompt := cfg.system_prompt:
+          extra_system_prompt = f"\n{system_prompt.strip()}\n"
+        system_instruction = self._system_instruction_template.substitute(
+          system_prompt=extra_system_prompt,
+          prompt=cfg.prompt.strip(),
+          actions_reference=self._actions_reference,
+        )
+        return LlmConversationClient(
+          model=cfg.model,
+          system_instruction=system_instruction,
+          temperature=cfg.temperature,
+          api_key=self._resolve_api_key(),
+          max_history_screenshots=cfg.max_history_screenshots,
+          thinking_budget=cfg.thinking_budget,
+        )
+      case _:
+        raise ValueError(
+          f"Unsupported agent controller config: {self._action.controller}"
+        )
 
   def _collect_environment_context(self) -> str:
     if tasks := self.browser_platform.get_active_tasks():
@@ -279,7 +286,9 @@ class AgentDriver:
     )
     if attempt >= self.MAX_CONSECUTIVE_TURN_ERRORS:
       raise error
-    duration_total_s = int(self._action.duration.total_seconds())
+    duration = self._action.controller.duration
+    assert duration is not None
+    duration_total_s = int(duration.total_seconds())
     return (
       f"[Episode elapsed: {elapsed_total_s}s / {duration_total_s}s | "
       f"Step {step_idx} failed to parse]\n"
@@ -293,7 +302,7 @@ class AgentDriver:
     return all(action.TYPE == ActionType.WAIT for action in actions)
 
   def _build_idle_nudge(self, consecutive_idle_turns: int) -> str:
-    if not self._action.stop_on_done:
+    if not self._action.controller.stop_on_done:
       return (
         f"\nYou have emitted {consecutive_idle_turns} consecutive idle/wait "
         "turns. Do NOT use 'wait' or empty actions to pass remaining episode "
@@ -313,9 +322,13 @@ class AgentDriver:
     self.host_platform.mkdir(self._screenshots_dir)
     self._write_episode_metadata()
     start_time = time.monotonic()
-    duration_s = self._action.duration.total_seconds()
+    duration = self._action.controller.duration
+    assert duration is not None
+    duration_s = duration.total_seconds()
     deadline = start_time + duration_s
     duration_total_s = int(duration_s)
+    max_steps = self._action.controller.max_steps
+    assert max_steps is not None
     consecutive_turn_errors = 0
     consecutive_idle_turns = 0
     feedback = (
@@ -324,11 +337,11 @@ class AgentDriver:
     )
 
     try:
-      for step_idx in range(1, self._action.max_steps + 1):
+      for step_idx in range(1, max_steps + 1):
         if time.monotonic() >= deadline:
           logging.info(
             "AgentAction reached duration limit (%s) at step %d",
-            self._action.duration,
+            duration,
             step_idx,
           )
           break
@@ -357,7 +370,7 @@ class AgentDriver:
         )
 
         if turn.done:
-          if self._action.stop_on_done:
+          if self._action.controller.stop_on_done:
             logging.info("AgentAction completed at step %d", step_idx)
             break
           feedback += (

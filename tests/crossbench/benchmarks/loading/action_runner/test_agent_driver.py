@@ -87,6 +87,25 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     self.action_runner = ActionRunner(self.mock_run)
     self.mock_run.action_runner = self.action_runner
 
+  def _gemini_action(
+    self,
+    prompt: str,
+    *,
+    settle_delay: str | None = None,
+    **controller_kwargs: object,
+  ) -> AgentAction:
+    config: dict[str, object] = {
+      "action": "agent",
+      "controller": {
+        "type": "gemini",
+        "prompt": prompt,
+        **controller_kwargs,
+      },
+    }
+    if settle_delay is not None:
+      config["settle_delay"] = settle_delay
+    return AgentAction.parse_dict(config)
+
   def test_agent_driver_executes_actions(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
     mock_client.send_turn.side_effect = [
@@ -111,13 +130,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
       ),
     ]
 
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Navigate to example.com",
-        "max_steps": 5,
-        "duration": "1m",
-      }
+    action = self._gemini_action(
+      "Navigate to example.com", max_steps=5, duration="1m"
     )
     driver = AgentDriver(
       self.action_runner,
@@ -146,7 +160,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     self.assertEqual(episode_meta["episode_index"], 0)
     self.assertEqual(episode_meta["info_stack"], [])
     self.assertEqual(
-      episode_meta["action"]["prompt"], "Navigate to example.com"
+      episode_meta["action"]["controller"]["prompt"], "Navigate to example.com"
     )
 
     replay_data = json.loads(replay_file.read_text(encoding="utf-8"))
@@ -202,21 +216,11 @@ class AgentDriverTestCase(ActionRunnerTestCase):
       ),
     ]
 
-    first_action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "First agent task",
-        "max_steps": 5,
-        "duration": "1m",
-      }
+    first_action = self._gemini_action(
+      "First agent task", max_steps=5, duration="1m"
     )
-    second_action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Second agent task",
-        "max_steps": 5,
-        "duration": "1m",
-      }
+    second_action = self._gemini_action(
+      "Second agent task", max_steps=5, duration="1m"
     )
 
     with (
@@ -272,11 +276,15 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     second_meta = json.loads(
       (expected_second_dir / "episode.json").read_text(encoding="utf-8")
     )
-    self.assertEqual(first_meta["action"]["prompt"], "First agent task")
+    self.assertEqual(
+      first_meta["action"]["controller"]["prompt"], "First agent task"
+    )
     self.assertEqual(
       first_meta["info_stack"], ["playback_0", "block_0", "action_1"]
     )
-    self.assertEqual(second_meta["action"]["prompt"], "Second agent task")
+    self.assertEqual(
+      second_meta["action"]["controller"]["prompt"], "Second agent task"
+    )
     self.assertEqual(
       second_meta["info_stack"], ["playback_0", "block_0", "action_2"]
     )
@@ -324,16 +332,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
         observation="Initial screen",
         thought="Attempt nested agent",
         done=False,
-        actions=(
-          AgentAction.parse_dict(
-            {
-              "action": "agent",
-              "prompt": "Nested",
-              "max_steps": 1,
-              "duration": "10s",
-            }
-          ),
-        ),
+        actions=(self._gemini_action("Nested", max_steps=1, duration="10s"),),
       ),
       AgentTurnResponse(
         observation="Rejected",
@@ -342,14 +341,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
         actions=(),
       ),
     ]
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Outer agent",
-        "max_steps": 3,
-        "duration": "1m",
-      }
-    )
+    action = self._gemini_action("Outer agent", max_steps=3, duration="1m")
     driver = AgentDriver(
       self.action_runner,
       self.mock_run,
@@ -390,13 +382,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
       ),
     ]
 
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Navigate to example.com",
-        "max_steps": 5,
-        "duration": "1m",
-      }
+    action = self._gemini_action(
+      "Navigate to example.com", max_steps=5, duration="1m"
     )
     driver = AgentDriver(
       self.action_runner,
@@ -457,13 +444,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
       temperature=1.0,
       genai_client=mock_genai_client,
     )
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Recover from malformed action",
-        "max_steps": 5,
-        "duration": "1m",
-      }
+    action = self._gemini_action(
+      "Recover from malformed action", max_steps=5, duration="1m"
     )
     driver = AgentDriver(self.action_runner, self.mock_run, action, client)
     driver.execute()
@@ -504,14 +486,11 @@ class AgentDriverTestCase(ActionRunnerTestCase):
       TurnResponseError("Malformed JSON 2"),
       AgentTurnResponse(thought="Done", done=True),
     ]
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Intermittent turn parse failures",
-        "max_steps": 6,
-        "duration": "1m",
-        "settle_delay": "0s",
-      }
+    action = self._gemini_action(
+      "Intermittent turn parse failures",
+      settle_delay="0s",
+      max_steps=6,
+      duration="1m",
     )
     driver = AgentDriver(self.action_runner, self.mock_run, action, mock_client)
     driver.execute()
@@ -524,13 +503,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     mock_client.send_turn.side_effect = TurnResponseError(
       "Persistent malformed JSON"
     )
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Fail after consecutive bad turns",
-        "max_steps": 6,
-        "duration": "1m",
-      }
+    action = self._gemini_action(
+      "Fail after consecutive bad turns", max_steps=6, duration="1m"
     )
     driver = AgentDriver(self.action_runner, self.mock_run, action, mock_client)
     with self.assertRaisesRegex(TurnResponseError, "Persistent malformed JSON"):
@@ -571,14 +545,11 @@ class AgentDriverTestCase(ActionRunnerTestCase):
         ),
       ),
     ]
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Keep running until max_steps",
-        "max_steps": 2,
-        "duration": "1m",
-        "stop_on_done": False,
-      }
+    action = self._gemini_action(
+      "Keep running until max_steps",
+      max_steps=2,
+      duration="1m",
+      stop_on_done=False,
     )
     driver = AgentDriver(
       self.action_runner,
@@ -597,13 +568,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
   def test_format_action_error_reports_browser_stopped_any_exception(
     self,
   ) -> None:
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Handle browser stopped runtime error",
-        "max_steps": 1,
-        "duration": "1m",
-      }
+    action = self._gemini_action(
+      "Handle browser stopped runtime error", max_steps=1, duration="1m"
     )
     self.browser._is_running = False
     driver = AgentDriver(
@@ -644,13 +610,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
         actions=(),
       ),
     ]
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Handle browser stopped assertion",
-        "max_steps": 2,
-        "duration": "1m",
-      }
+    action = self._gemini_action(
+      "Handle browser stopped assertion", max_steps=2, duration="1m"
     )
     self.browser._is_running = False
     driver = AgentDriver(
@@ -668,13 +629,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
   def test_agent_driver_scales_normalized_coordinates(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Test coordinate scaling",
-        "max_steps": 1,
-        "duration": "1m",
-      }
+    action = self._gemini_action(
+      "Test coordinate scaling", max_steps=1, duration="1m"
     )
     self.mock_display_resolution.return_value = (2880, 1800)
     driver = AgentDriver(
@@ -761,13 +717,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
   def test_agent_driver_enforces_realistic_typing_duration(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Test typing duration",
-        "max_steps": 1,
-        "duration": "1m",
-      }
+    action = self._gemini_action(
+      "Test typing duration", max_steps=1, duration="1m"
     )
     driver = AgentDriver(
       self.action_runner,
@@ -828,13 +779,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
   def test_collect_environment_context_includes_active_tasks(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Check active tasks",
-        "max_steps": 1,
-        "duration": "1m",
-      }
+    action = self._gemini_action(
+      "Check active tasks", max_steps=1, duration="1m"
     )
     driver = AgentDriver(
       self.action_runner,
@@ -858,17 +804,14 @@ class AgentDriverTestCase(ActionRunnerTestCase):
   def test_create_default_client(self) -> None:
     self.assertTrue(PROMPTS_DIR.is_dir())
     self.assertTrue(SYSTEM_INSTRUCTION_TEMPLATE_PATH.is_file())
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Default client prompt",
-        "model": "gemini-2.5-pro",
-        "temperature": 1.4,
-        "max_steps": 1,
-        "duration": "1m",
-        "max_history_screenshots": 4,
-        "thinking_budget": 128,
-      }
+    action = self._gemini_action(
+      "Default client prompt",
+      model="gemini-2.5-pro",
+      temperature=1.4,
+      max_steps=1,
+      duration="1m",
+      max_history_screenshots=4,
+      thinking_budget=128,
     )
     driver = AgentDriver(self.action_runner, self.mock_run, action)
     self.assertIsInstance(driver._client, LlmConversationClient)
@@ -889,12 +832,9 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     self.assertIn('{"action": "click"', rendered_instruction)
     self.assertIn('{"action": "scroll"', rendered_instruction)
 
-    action_with_system_prompt = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "system_prompt": "## Background Reference\nDesktop shortcuts.",
-        "prompt": "Default client prompt",
-      }
+    action_with_system_prompt = self._gemini_action(
+      "Default client prompt",
+      system_prompt="## Background Reference\nDesktop shortcuts.",
     )
     driver_with_sys = AgentDriver(
       self.action_runner, self.mock_run, action_with_system_prompt
@@ -913,9 +853,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
   def test_capture_step_screenshot_uses_screenshot_bytes(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    action = AgentAction.parse_dict(
-      {"action": "agent", "prompt": "Screenshot capture"}
-    )
+    action = self._gemini_action("Screenshot capture")
     driver = AgentDriver(self.action_runner, self.mock_run, action, mock_client)
     driver.host_platform.mkdir(driver.episode_dir / "screenshots")
     expected_bytes = b"\x89PNG\r\n\x1a\nframe"
@@ -960,14 +898,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
         return mock_perfetto_ctx
       return None
 
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Snapshot test",
-        "max_steps": 3,
-        "duration": "1m",
-      }
-    )
+    action = self._gemini_action("Snapshot test", max_steps=3, duration="1m")
     driver = AgentDriver(
       self.action_runner,
       self.mock_run,
@@ -1024,14 +955,11 @@ class AgentDriverTestCase(ActionRunnerTestCase):
         }
       ),
     ]
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Consecutive snapshots test",
-        "max_steps": 2,
-        "duration": "1m",
-        "settle_delay": "0s",
-      }
+    action = self._gemini_action(
+      "Consecutive snapshots test",
+      settle_delay="0s",
+      max_steps=2,
+      duration="1m",
     )
     driver = AgentDriver(
       self.action_runner,
@@ -1072,13 +1000,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
         }
       ),
     ]
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "No perfetto probe test",
-        "max_steps": 1,
-        "duration": "1m",
-      }
+    action = self._gemini_action(
+      "No perfetto probe test", max_steps=1, duration="1m"
     )
     driver = AgentDriver(
       self.action_runner,
@@ -1096,14 +1019,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
   def _setup_driver_with_screenshot(self, prompt: str) -> AgentDriver:
     mock_client = MagicMock(spec=LlmConversationClient)
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": prompt,
-        "max_steps": 1,
-        "duration": "1m",
-      }
-    )
+    action = self._gemini_action(prompt, max_steps=1, duration="1m")
     driver = AgentDriver(
       self.action_runner,
       self.mock_run,
@@ -1197,15 +1113,12 @@ class AgentDriverTestCase(ActionRunnerTestCase):
         }
       ),
     ]
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Explore continuously",
-        "max_steps": 6,
-        "duration": "1m",
-        "stop_on_done": False,
-        "settle_delay": "0s",
-      }
+    action = self._gemini_action(
+      "Explore continuously",
+      settle_delay="0s",
+      max_steps=6,
+      duration="1m",
+      stop_on_done=False,
     )
     driver = AgentDriver(
       self.action_runner,
@@ -1256,15 +1169,12 @@ class AgentDriverTestCase(ActionRunnerTestCase):
         }
       ),
     ]
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Complete task and stop",
-        "max_steps": 5,
-        "duration": "1m",
-        "stop_on_done": True,
-        "settle_delay": "0s",
-      }
+    action = self._gemini_action(
+      "Complete task and stop",
+      settle_delay="0s",
+      max_steps=5,
+      duration="1m",
+      stop_on_done=True,
     )
     driver = AgentDriver(
       self.action_runner,
@@ -1312,14 +1222,11 @@ class AgentDriverTestCase(ActionRunnerTestCase):
         }
       ),
     ]
-    action = AgentAction.parse_dict(
-      {
-        "action": "agent",
-        "prompt": "Scroll container",
-        "max_steps": 2,
-        "duration": "1m",
-        "settle_delay": "0s",
-      }
+    action = self._gemini_action(
+      "Scroll container",
+      max_steps=2,
+      duration="1m",
+      settle_delay="0s",
     )
     driver = AgentDriver(
       self.action_runner,

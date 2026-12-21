@@ -330,14 +330,21 @@
     "agent": [
       {
         "action": "agent"
-        "prompt": "Navigate to example.com and interact with the page"
+        "controller": {
+          "type": "gemini"
+          "prompt": "Navigate to example.com and interact with the page"
+        }
       }
       {
         "action": "agent"
-        "prompt": "Navigate to example.com and interact with the page"
-        "temperature": 1.2
-        "max_steps": 10
-        "duration": "2m"
+        "settle_delay": "2s"
+        "controller": {
+          "type": "gemini"
+          "prompt": "Navigate to example.com and interact with the page"
+          "temperature": 1.2
+          "max_steps": 10
+          "duration": "2m"
+        }
       }
     ]
   }
