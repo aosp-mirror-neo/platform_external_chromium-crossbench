@@ -40,6 +40,10 @@ class AgentControllerType(ConfigEnum):
     "gemini",
     "Autonomous Gemini API conversation loop via google-genai.",
   )
+  EXTERNAL = (
+    "external",
+    "External controller driven via synchronous HTTP turn callbacks.",
+  )
 
 
 class _ControllerTypeConfigParser(ConfigParser[AgentControllerType]):
@@ -270,7 +274,41 @@ class GeminiAgentControllerConfig(AgentControllerConfig):
     return details
 
 
+@dataclasses.dataclass(frozen=True)
+class ExternalAgentControllerConfig(AgentControllerConfig):
+  """Configuration for an external HTTP-callback agent controller."""
+
+  TYPE: ClassVar[AgentControllerType] = AgentControllerType.EXTERNAL
+
+  url: str
+
+  @classmethod
+  @override
+  @functools.cache
+  def config_parser(cls: type[Self]) -> ConfigParser[Self]:
+    parser = ConfigParser(
+      cls, unused_properties_mode=UnusedPropertiesMode.ERROR
+    )
+    parser.add_argument(
+      "url",
+      type=ObjectParser.httpx_url_str,
+      required=True,
+      help=(
+        "HTTP(S) endpoint that receives POSTed turn state and returns the "
+        "next AgentTurnResponse JSON."
+      ),
+    )
+    return parser
+
+  @override
+  def to_json(self) -> JsonDict:
+    details = super().to_json()
+    details["url"] = self.url
+    return details
+
+
 AGENT_CONTROLLERS[AgentControllerType.GEMINI] = GeminiAgentControllerConfig
+AGENT_CONTROLLERS[AgentControllerType.EXTERNAL] = ExternalAgentControllerConfig
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -301,7 +339,10 @@ class AgentAction(Action):
       "controller",
       type=AgentControllerConfig,
       required=True,
-      help="Agent controller configuration (e.g. {type: 'gemini', prompt: ...}).",
+      help=(
+        "Agent controller configuration (e.g. {type: 'gemini', prompt: ...} "
+        "or {type: 'external', url: ...})."
+      ),
     )
     parser.add_argument(
       "settle_delay",

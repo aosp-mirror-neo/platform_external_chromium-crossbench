@@ -15,7 +15,10 @@ from typing import TYPE_CHECKING, Final
 from crossbench import path as pth
 from crossbench.action_runner.action.action import Action
 from crossbench.action_runner.action.action_type import ActionType
-from crossbench.action_runner.action.agent import GeminiAgentControllerConfig
+from crossbench.action_runner.action.agent import (
+  ExternalAgentControllerConfig,
+  GeminiAgentControllerConfig,
+)
 from crossbench.action_runner.action.click import ClickAction
 from crossbench.action_runner.action.mouse_move import MouseMoveAction
 from crossbench.action_runner.action.position import PositionConfig
@@ -24,6 +27,9 @@ from crossbench.action_runner.action.text_input import TextInputAction
 from crossbench.action_runner.agent_controller import (
   AgentController,
   AgentTurnRequest,
+)
+from crossbench.action_runner.external_agent_controller import (
+  ExternalAgentController,
 )
 from crossbench.action_runner.llm_client import (
   AgentTurnResponse,
@@ -165,6 +171,8 @@ class AgentDriver:
           max_history_screenshots=cfg.max_history_screenshots,
           thinking_budget=cfg.thinking_budget,
         )
+      case ExternalAgentControllerConfig() as cfg:
+        return ExternalAgentController(url=cfg.url)
       case _:
         raise ValueError(
           f"Unsupported agent controller config: {self._action.controller}"
