@@ -46,7 +46,7 @@ SKIP_RECOVERY_PHONE: Final[ClickAction] = ClickAction.parse(
   {
     "action": "click",
     "pos": {
-      "selector": "[aria-label='Skip']",
+      "selector": "[aria-label='Skip'], [aria-label='Cancel']",
       "required": True,
       "wait": True,
     },
