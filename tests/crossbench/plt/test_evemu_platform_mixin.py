@@ -364,6 +364,35 @@ class EvemuPlatformMixinTestCase(unittest.TestCase):
     )
 
   @mock.patch("time.monotonic", return_value=100.5)
+  def test_function_keys_f1_to_f12(self, mock_monotonic) -> None:
+    del mock_monotonic
+    self.platform.inject_input_events(
+      "test_kb",
+      [
+        KeyEvent("F1", is_down=True),
+        KeyEvent("F1", is_down=False),
+        KeyEvent("F11", is_down=True),
+        KeyEvent("F11", is_down=False),
+        KeyEvent("F12", is_down=True),
+        KeyEvent("F12", is_down=False),
+      ],
+    )
+    self.platform.mock_proc.stdin.write.assert_called_with(
+      b"E: 0.200000 0001 003b 0001\n"
+      b"E: 0.200000 0000 0000 0000\n"
+      b"E: 0.200000 0001 003b 0000\n"
+      b"E: 0.200000 0000 0000 0000\n"
+      b"E: 0.200000 0001 0057 0001\n"
+      b"E: 0.200000 0000 0000 0000\n"
+      b"E: 0.200000 0001 0057 0000\n"
+      b"E: 0.200000 0000 0000 0000\n"
+      b"E: 0.200000 0001 0058 0001\n"
+      b"E: 0.200000 0000 0000 0000\n"
+      b"E: 0.200000 0001 0058 0000\n"
+      b"E: 0.200000 0000 0000 0000\n"
+    )
+
+  @mock.patch("time.monotonic", return_value=100.5)
   def test_touch_down_and_up(self, mock_monotonic) -> None:
     del mock_monotonic
     self.platform.inject_input_events(

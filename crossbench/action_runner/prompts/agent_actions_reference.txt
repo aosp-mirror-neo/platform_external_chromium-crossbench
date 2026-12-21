@@ -39,8 +39,18 @@ Supported Crossbench action objects in the "actions" array:
     "keyevent": "Backspace", "repeat": 15}
    (use W3C keyevent names such as "Enter", "Backspace", "Delete", "Tab",
    "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End",
-   "PageUp", "PageDown", or Android system keys "KEYCODE_BACK", "KEYCODE_HOME",
-   "KEYCODE_APP_SWITCH"; for modifier shortcuts like Ctrl+A, use "raw_input":
+   "PageUp", "PageDown", "F1".."F12", or Android system keys "KEYCODE_BACK",
+   "KEYCODE_HOME", "KEYCODE_APP_SWITCH"; for modifier shortcuts like Ctrl+A,
+   use "raw_input" with supported W3C key_code values: "KeyA".."KeyZ",
+   "Digit0".."Digit9", "F1".."F12", "Enter", "Escape", "Backspace", "Delete",
+   "Tab", "Space", "Minus", "Equal", "BracketLeft", "BracketRight",
+   "Backslash", "Semicolon", "Quote", "Backquote", "Comma", "Period", "Slash",
+   "ArrowUp"|"ArrowDown"|"ArrowLeft"|"ArrowRight", "Home", "End", "PageUp",
+   "PageDown", "ControlLeft"|"ControlRight", "ShiftLeft"|"ShiftRight",
+   "AltLeft"|"AltRight", "MetaLeft"|"MetaRight", and on Android also
+   "KEYCODE_BACK", "KEYCODE_HOME", "KEYCODE_APP_SWITCH",
+   "KEYCODE_VOLUME_UP", "KEYCODE_VOLUME_DOWN", "KEYCODE_VOLUME_MUTE".
+   For example, Ctrl+A:
    {"action": "raw_input", "source": "keyboard", "events": [
      {"event": "key", "key_code": "ControlLeft", "is_down": true},
      {"event": "wait", "duration": "50ms"},

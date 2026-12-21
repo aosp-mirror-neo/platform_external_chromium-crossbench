@@ -896,11 +896,14 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
   def test_inject_input_events_legacy_sdk_keyevent(self) -> None:
     self.expect_sh("input keyevent KEYCODE_ENTER")
     self.expect_sh("input keyevent KEYCODE_BACK")
+    self.expect_sh("input keyevent KEYCODE_F11")
     events = (
       KeyEvent("Enter", is_down=True),
       KeyEvent("Enter", is_down=False),
       KeyEvent("KEYCODE_BACK", is_down=True),
       KeyEvent("KEYCODE_BACK", is_down=False),
+      KeyEvent("F11", is_down=True),
+      KeyEvent("F11", is_down=False),
     )
     with self.patch_getprop():
       self.platform.inject_input_events("default_keyboard", events)

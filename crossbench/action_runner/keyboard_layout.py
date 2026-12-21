@@ -132,5 +132,17 @@ W3C_TO_ANDROID_KEYCODE: Final[immutabledict[str, str]] = immutabledict(
     "AltRight": "KEYCODE_ALT_RIGHT",
     "MetaLeft": "KEYCODE_META_LEFT",
     "MetaRight": "KEYCODE_META_RIGHT",
+    "F1": "KEYCODE_F1",
+    "F2": "KEYCODE_F2",
+    "F3": "KEYCODE_F3",
+    "F4": "KEYCODE_F4",
+    "F5": "KEYCODE_F5",
+    "F6": "KEYCODE_F6",
+    "F7": "KEYCODE_F7",
+    "F8": "KEYCODE_F8",
+    "F9": "KEYCODE_F9",
+    "F10": "KEYCODE_F10",
+    "F11": "KEYCODE_F11",
+    "F12": "KEYCODE_F12",
   }
 )
