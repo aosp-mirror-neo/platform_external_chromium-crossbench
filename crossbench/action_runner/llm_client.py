@@ -24,6 +24,9 @@ from crossbench.parse import NumberParser, ObjectParser
 if TYPE_CHECKING:
   from google.genai import chats
 
+  from crossbench import path as pth
+  from crossbench.action_runner.agent_controller import AgentTurnRequest
+
 # Force registration of all Action subclasses before parsing Action items.
 assert ACTIONS_TUPLE, "import failed"
 
@@ -250,3 +253,17 @@ class LlmConversationClient:
       return AgentTurnResponse.parse(model_text)
     except argparse.ArgumentTypeError as e:
       raise TurnResponseError.from_parse_error(e) from e
+
+  def start(
+    self,
+    episode_id: str,
+    episode_dir: pth.LocalPath,
+    display_resolution: tuple[int, int],
+  ) -> None:
+    del episode_id, episode_dir, display_resolution
+
+  def request_turn(self, request: AgentTurnRequest) -> AgentTurnResponse:
+    return self.send_turn(request.feedback, request.screenshot_bytes)
+
+  def close(self) -> None:
+    pass

@@ -108,7 +108,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
   def test_agent_driver_executes_actions(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse(
         observation="Initial screen",
         thought="Wait briefly then finish",
@@ -141,7 +141,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     )
     driver.execute()
 
-    self.assertEqual(mock_client.send_turn.call_count, 2)
+    self.assertEqual(mock_client.request_turn.call_count, 2)
     episode_dir = self.mock_run.out_dir / "agent_episodes" / "episode_000"
     self.assertEqual(driver.episode_dir, episode_dir)
     screenshots_dir = episode_dir / "screenshots"
@@ -178,7 +178,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
   def test_agent_driver_isolates_multiple_episodes(self) -> None:
     first_client = MagicMock(spec=LlmConversationClient)
-    first_client.send_turn.side_effect = [
+    first_client.request_turn.side_effect = [
       AgentTurnResponse(
         observation="First episode step 1",
         thought="Wait 10ms",
@@ -200,7 +200,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
       ),
     ]
     second_client = MagicMock(spec=LlmConversationClient)
-    second_client.send_turn.side_effect = [
+    second_client.request_turn.side_effect = [
       AgentTurnResponse(
         observation="Second episode step 1",
         thought="Wait 25ms and finish",
@@ -327,7 +327,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
   def test_agent_driver_rejects_nested_agent_action(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse(
         observation="Initial screen",
         thought="Attempt nested agent",
@@ -350,13 +350,15 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     )
     driver.execute()
 
-    self.assertEqual(mock_client.send_turn.call_count, 2)
-    second_turn_prompt = mock_client.send_turn.call_args_list[1].args[0]
+    self.assertEqual(mock_client.request_turn.call_count, 2)
+    second_turn_prompt = (
+      mock_client.request_turn.call_args_list[1].args[0].feedback
+    )
     self.assertIn("Nested agent action is not allowed", second_turn_prompt)
 
   def test_agent_driver_isolates_sub_action_exceptions(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse(
         observation="Initial screen",
         thought="Try invalid click",
@@ -404,7 +406,9 @@ class AgentDriverTestCase(ActionRunnerTestCase):
       driver.execute()
 
     self.assertTrue(self.mock_run.exceptions.is_success)
-    second_turn_prompt = mock_client.send_turn.call_args_list[1].args[0]
+    second_turn_prompt = (
+      mock_client.request_turn.call_args_list[1].args[0].feedback
+    )
     self.assertIn("failed after", second_turn_prompt)
     self.assertIn("RuntimeError: Simulated click failure", second_turn_prompt)
     self.assertNotIn("Extra debug detail line", second_turn_prompt)
@@ -479,7 +483,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     self,
   ) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       TurnResponseError("Model returned empty response text"),
       AgentTurnResponse(thought="Continue exploring"),
       TurnResponseError("Malformed JSON 1"),
@@ -496,11 +500,11 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     driver.execute()
 
     self.assertTrue(self.mock_run.exceptions.is_success)
-    self.assertEqual(mock_client.send_turn.call_count, 5)
+    self.assertEqual(mock_client.request_turn.call_count, 5)
 
   def test_agent_driver_aborts_after_max_consecutive_turn_errors(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = TurnResponseError(
+    mock_client.request_turn.side_effect = TurnResponseError(
       "Persistent malformed JSON"
     )
     action = self._gemini_action(
@@ -510,7 +514,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     with self.assertRaisesRegex(TurnResponseError, "Persistent malformed JSON"):
       driver.execute()
     self.assertEqual(
-      mock_client.send_turn.call_count, AgentDriver.MAX_CONSECUTIVE_TURN_ERRORS
+      mock_client.request_turn.call_count,
+      AgentDriver.MAX_CONSECUTIVE_TURN_ERRORS,
     )
     transcript_lines = (
       (driver.episode_dir / "transcript.jsonl")
@@ -524,7 +529,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
   def test_agent_driver_ignores_done_when_stop_on_done_is_false(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse(
         observation="Step 1",
         thought="Try to finish early",
@@ -559,8 +564,10 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     )
     driver.execute()
 
-    self.assertEqual(mock_client.send_turn.call_count, 2)
-    second_turn_prompt = mock_client.send_turn.call_args_list[1].args[0]
+    self.assertEqual(mock_client.request_turn.call_count, 2)
+    second_turn_prompt = (
+      mock_client.request_turn.call_args_list[1].args[0].feedback
+    )
     self.assertIn(
       "Early completion ('done': true) is disabled", second_turn_prompt
     )
@@ -588,7 +595,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     self,
   ) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse(
         observation="Step 1",
         thought="Try scroll while browser is stopped",
@@ -623,8 +630,10 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     with patch.object(self.action_runner, "scroll", side_effect=AssertionError):
       driver.execute()
 
-    self.assertEqual(mock_client.send_turn.call_count, 2)
-    second_turn_prompt = mock_client.send_turn.call_args_list[1].args[0]
+    self.assertEqual(mock_client.request_turn.call_count, 2)
+    second_turn_prompt = (
+      mock_client.request_turn.call_args_list[1].args[0].feedback
+    )
     self.assertIn("Browser is not running", second_turn_prompt)
 
   def test_agent_driver_scales_normalized_coordinates(self) -> None:
@@ -788,15 +797,19 @@ class AgentDriverTestCase(ActionRunnerTestCase):
       action,
       client=mock_client,
     )
-    self.assertEqual(driver._collect_environment_context(), "")
+    self.assertEqual(driver._collect_active_tasks(), ())
     with patch.object(
       self.platform,
       "get_active_tasks",
       return_value=["com.google.android.calculator", "com.dropbox.android"],
     ):
+      tasks = driver._collect_active_tasks()
       self.assertEqual(
-        driver._collect_environment_context(),
-        "Active tasks (2 total):\n"
+        tasks, ("com.google.android.calculator", "com.dropbox.android")
+      )
+      self.assertEqual(
+        driver._format_turn_feedback("Base", tasks),
+        "Base\n\nActive tasks (2 total):\n"
         "  - com.google.android.calculator\n"
         "  - com.dropbox.android",
       )
@@ -815,14 +828,13 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     )
     driver = AgentDriver(self.action_runner, self.mock_run, action)
     self.assertIsInstance(driver._client, LlmConversationClient)
-    self.assertEqual(driver._client._model, "gemini-2.5-pro")
-    self.assertEqual(driver._client._max_history_screenshots, 4)
-    assert driver._client._config.thinking_config is not None
-    self.assertEqual(
-      driver._client._config.thinking_config.thinking_budget, 128
-    )
-    self.assertIsNone(driver._client._api_key)
-    rendered_instruction = driver.client.system_instruction
+    client = cast(LlmConversationClient, driver.client)
+    self.assertEqual(client._model, "gemini-2.5-pro")
+    self.assertEqual(client._max_history_screenshots, 4)
+    assert client._config.thinking_config is not None
+    self.assertEqual(client._config.thinking_config.thinking_budget, 128)
+    self.assertIsNone(client._api_key)
+    rendered_instruction = client.system_instruction
     self.assertIn(
       "device display resolution.\n\nTask instructions:\nDefault client prompt",
       rendered_instruction,
@@ -839,7 +851,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     driver_with_sys = AgentDriver(
       self.action_runner, self.mock_run, action_with_system_prompt
     )
-    rendered_with_sys = driver_with_sys.client.system_instruction
+    client_with_sys = cast(LlmConversationClient, driver_with_sys.client)
+    rendered_with_sys = client_with_sys.system_instruction
     self.assertIn(
       "device display resolution.\n\n"
       "## Background Reference\nDesktop shortcuts.\n\n"
@@ -849,7 +862,8 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
     self.mock_run.story_secrets = Secrets.parse({"ai": "secret-ai-key"})
     driver_with_key = AgentDriver(self.action_runner, self.mock_run, action)
-    self.assertEqual(driver_with_key._client._api_key, "secret-ai-key")
+    client_with_key = cast(LlmConversationClient, driver_with_key._client)
+    self.assertEqual(client_with_key._api_key, "secret-ai-key")
 
   def test_capture_step_screenshot_uses_screenshot_bytes(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
@@ -860,18 +874,19 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     with patch.object(
       self.platform, "screenshot_bytes", return_value=expected_bytes
     ) as mock_screenshot_bytes:
-      captured = driver._capture_step_screenshot(1)
+      captured_path, captured_bytes = driver._capture_step_screenshot(1)
 
-    self.assertEqual(captured, expected_bytes)
+    self.assertEqual(captured_bytes, expected_bytes)
     mock_screenshot_bytes.assert_called_once_with()
     saved_path = driver.episode_dir / "screenshots" / "step_001.png"
+    self.assertEqual(captured_path, saved_path)
     self.assertEqual(saved_path.read_bytes(), expected_bytes)
 
   def test_record_anomaly_clones_perfetto_snapshot_and_writes_anomalies(
     self,
   ) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse.parse(
         {
           "observation": "Initial screen",
@@ -935,7 +950,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
 
   def test_record_anomaly_clones_snapshot_on_every_anomaly_turn(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse.parse(
         {
           "observation": "Step 1",
@@ -989,7 +1004,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     self,
   ) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse.parse(
         {
           "observation": "Step 1",
@@ -1059,7 +1074,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     self,
   ) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse.parse(
         {
           "observation": "Task finished",
@@ -1129,8 +1144,10 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     with patch.object(self.action_runner, "click_touch"):
       driver.execute()
 
-    self.assertEqual(mock_client.send_turn.call_count, 6)
-    prompts = [call.args[0] for call in mock_client.send_turn.call_args_list]
+    self.assertEqual(mock_client.request_turn.call_count, 6)
+    prompts = [
+      call.args[0].feedback for call in mock_client.request_turn.call_args_list
+    ]
     self.assertIn("Early completion ('done': true) is disabled", prompts[1])
     self.assertNotIn("consecutive idle/wait turns", prompts[2])
     self.assertNotIn("consecutive idle/wait turns", prompts[3])
@@ -1143,7 +1160,7 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     self,
   ) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse.parse(
         {
           "observation": "Waiting",
@@ -1184,14 +1201,16 @@ class AgentDriverTestCase(ActionRunnerTestCase):
     )
     driver.execute()
 
-    self.assertEqual(mock_client.send_turn.call_count, 3)
-    third_turn_prompt = mock_client.send_turn.call_args_list[2].args[0]
+    self.assertEqual(mock_client.request_turn.call_count, 3)
+    third_turn_prompt = (
+      mock_client.request_turn.call_args_list[2].args[0].feedback
+    )
     self.assertIn("2 consecutive idle/wait turns", third_turn_prompt)
     self.assertIn("set 'done': true", third_turn_prompt)
 
   def test_execute_scroll_selector_config_replay(self) -> None:
     mock_client = MagicMock(spec=LlmConversationClient)
-    mock_client.send_turn.side_effect = [
+    mock_client.request_turn.side_effect = [
       AgentTurnResponse.parse(
         {
           "observation": "Container visible",
