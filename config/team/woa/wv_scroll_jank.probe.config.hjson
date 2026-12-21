@@ -23,22 +23,22 @@
           "mean"
           "p90"
         ]
-        "Event.ScrollJank.DelayedFramesPercentage4.FixedWindow.MissedVsyncDueToDeceleratingInputFrameDelivery": [
+        "Event.ScrollJank.DelayedFramesPercentage4.PerScroll.MissedVsyncDueToDeceleratingInputFrameDelivery": [
           "mean"
         ]
-        "Event.ScrollJank.DelayedFramesPercentage4.FixedWindow.MissedVsyncDuringFastScroll": [
+        "Event.ScrollJank.DelayedFramesPercentage4.PerScroll.MissedVsyncDuringFastScroll": [
           "mean"
         ]
-        "Event.ScrollJank.DelayedFramesPercentage4.FixedWindow.MissedVsyncAtStartOfFling": [
+        "Event.ScrollJank.DelayedFramesPercentage4.PerScroll.MissedVsyncAtStartOfFling": [
           "mean"
         ]
-        "Event.ScrollJank.DelayedFramesPercentage4.FixedWindow.MissedVsyncDuringFling": [
+        "Event.ScrollJank.DelayedFramesPercentage4.PerScroll.MissedVsyncDuringFling": [
           "mean"
         ]
-        "Event.ScrollJank.MissedVsyncsSum4.FixedWindow": [
+        "Event.ScrollJank.MissedVsyncsSum4.PerScroll": [
           "mean"
         ]
-        "Event.ScrollJank.MissedVsyncsMax4.FixedWindow": [
+        "Event.ScrollJank.MissedVsyncsMax4.PerScroll": [
           "mean"
         ]
         "Event.ScrollJank.DelayedFramesPercentage.PerScroll": [
