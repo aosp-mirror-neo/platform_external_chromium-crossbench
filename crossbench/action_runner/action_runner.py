@@ -929,7 +929,20 @@ class ActionRunner:
     polling_rate_hz: int,
     button: ButtonClick | None = None,
   ) -> list[InputEvent]:
-    assert len(waypoints) >= 2
+    assert len(waypoints) >= 1, "Expected at least 1 waypoint"
+    if len(waypoints) == 1:
+      events: list[InputEvent] = [MouseMoveEvent(position=waypoints[0])]
+      if button is None:
+        events.append(WaitEvent(duration=duration))
+        return events
+
+      events.append(WaitEvent(duration=DEFAULT_CLICK_DURATION))
+      events.append(MouseButtonEvent(button=button, is_down=True))
+      events.append(WaitEvent(duration=duration))
+      events.append(WaitEvent(duration=DEFAULT_CLICK_DURATION))
+      events.append(MouseButtonEvent(button=button, is_down=False))
+      return events
+
     points = np.array([(p.x, p.y) for p in waypoints], dtype=float)
     deltas = np.diff(points, axis=0)
     segment_distances = np.hypot(deltas[:, 0], deltas[:, 1])

@@ -13,10 +13,14 @@ Supported Crossbench action objects in the "actions" array:
    native Android or OS screens):
    {"action": "swipe", "start_x": 500, "start_y": 800,
     "end_x": 500, "end_y": 200, "duration": "400ms"}
-5. Move or click-and-drag the mouse cursor smoothly along waypoints
-   (normalized 0..1000; pass optional "button": "left"|"right"|"middle" to
-   hold that button down across the move for window-border resizing,
-   title-bar dragging, text selection, or drag-and-drop):
+5. Move, hover, or click-and-drag the mouse cursor across 1 or more waypoints
+   (normalized 0..1000; pass 1 waypoint to move directly to that point and
+   hover for "duration" without sweeping; pass optional "button":
+   "left"|"right"|"middle" to hold that button down across the move for
+   window-border resizing, title-bar dragging, text selection, or
+   drag-and-drop):
+   {"action": "mouse_move", "duration": "1500ms",
+    "waypoints": [{"x": 960, "y": 20}]}
    {"action": "mouse_move", "duration": "500ms",
     "waypoints": [{"x": 200, "y": 500}, {"x": 800, "y": 500},
                   {"x": 200, "y": 500}]}

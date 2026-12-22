@@ -26,10 +26,13 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class MouseMoveAction(DurationAction):
-  """Moves the mouse cursor along a sequence of waypoints over a duration.
+  """Moves the mouse cursor to a point or along waypoints over a duration.
 
-  When `button` is set, holds that mouse button down across the move
-  (click-and-drag) and releases it at the final waypoint.
+  With a single waypoint, moves the cursor directly to that point and holds
+  (hovers) for `duration`. With multiple waypoints, interpolates smoothly
+  across them over `duration`. When `button` is set, holds that mouse button
+  down across the move/hold (click-and-drag) and releases it at the final
+  waypoint.
   """
 
   TYPE: ClassVar[ActionType] = ActionType.MOUSE_MOVE
@@ -93,11 +96,8 @@ class MouseMoveAction(DurationAction):
   @override
   def validate(self) -> None:
     super().validate()
-    if len(self.waypoints) < 2:
-      raise ValueError(
-        f"{self}.waypoints must contain at least 2 points, "
-        f"got {len(self.waypoints)}"
-      )
+    if not self.waypoints:
+      raise ValueError(f"{self}.waypoints must contain at least 1 point, got 0")
     ObjectParser.non_empty_str(self.source_device, f"{self}.source_device")
 
   @override

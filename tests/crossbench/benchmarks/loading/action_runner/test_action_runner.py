@@ -1264,6 +1264,41 @@ class ActionRunnerInputTestCase(ActionRunnerTestCase):
       expected_device_name="default_mouse",
     )
 
+  def test_mouse_move_single_waypoint_hover(self) -> None:
+    mouse_hover_action = MouseMoveAction.create(
+      waypoints=(Point(100, 200),),
+      duration=dt.timedelta(milliseconds=500),
+    )
+    self.run_action(mouse_hover_action)
+
+    self.assert_input_events_injected(
+      [
+        MouseMoveEvent(Point(100, 200)),
+        WaitEvent(duration=dt.timedelta(milliseconds=500)),
+      ],
+      expected_device_name="default_mouse",
+    )
+
+  def test_mouse_move_single_waypoint_with_button(self) -> None:
+    mouse_hold_action = MouseMoveAction.create(
+      waypoints=(Point(100, 200),),
+      duration=dt.timedelta(milliseconds=250),
+      button=ButtonClick.LEFT,
+    )
+    self.run_action(mouse_hold_action)
+
+    self.assert_input_events_injected(
+      [
+        MouseMoveEvent(Point(100, 200)),
+        WaitEvent(duration=DEFAULT_CLICK_DURATION),
+        MouseButtonEvent(button=ButtonClick.LEFT, is_down=True),
+        WaitEvent(duration=dt.timedelta(milliseconds=250)),
+        WaitEvent(duration=DEFAULT_CLICK_DURATION),
+        MouseButtonEvent(button=ButtonClick.LEFT, is_down=False),
+      ],
+      expected_device_name="default_mouse",
+    )
+
   def test_mouse_move_with_button_click_and_drag(self) -> None:
     mouse_drag_action = MouseMoveAction.create(
       waypoints=(Point(10, 20), Point(110, 20)),
