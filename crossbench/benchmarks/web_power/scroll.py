@@ -8,14 +8,16 @@ import atexit
 import dataclasses
 import logging
 import tempfile
-from typing import TYPE_CHECKING, ClassVar, Final, override
+from typing import TYPE_CHECKING, ClassVar, Final, assert_never, override
 
 from crossbench import path as pth
 from crossbench.benchmarks.web_power.base import (
+  DEFAULT_VERSION,
   WebPowerBenchmarkBase,
   WebPowerSiteConfig,
   WebPowerStory,
   WebPowerStoryFilter,
+  WebPowerVersion,
   _value_or,
 )
 from crossbench.benchmarks.web_power.scroll_gen import ScrollSequence
@@ -74,6 +76,12 @@ class ScrollSession(abc.ABC):
   def validate_runner(self, runner: Runner) -> None:
     del runner
 
+  def validate_ios_support(self) -> None:
+    """Raises ValueError if this session configuration is unsupported on iOS.
+
+    No-op by default for sessions that are always supported on iOS.
+    """
+
   @abc.abstractmethod
   def setup(self, story: WebPowerScrollStory, run: Run) -> None: ...
 
@@ -105,6 +113,14 @@ class SyntheticScrollSession(ScrollSession):
     if isinstance(self._staged, _StagedEvemuFiles):
       return self._staged.remote_file
     return None
+
+  @override
+  def validate_ios_support(self) -> None:
+    if self.sequence.has_flings:
+      raise ValueError(
+        "--fling-count > 0 is not yet supported on iOS; WebDriverAgent does "
+        "not currently apply easing curves to synthetic swipes."
+      )
 
   @override
   def setup(self, story: WebPowerScrollStory, run: Run) -> None:
@@ -275,9 +291,29 @@ SYNTHETIC_SCROLL_MODE: Final[SyntheticScrollMode] = SyntheticScrollMode()
 class WebPowerScrollStory(WebPowerStory):
   IS_SCENARIO_CLASS = True
   REQUIRES_IOS_WDA = True
-  DEFAULT_SCROLL_COUNT: ClassVar[int] = 5
-  DEFAULT_FLING_COUNT: ClassVar[int] = 0
   DEFAULT_INPUT_RATE: ClassVar[int] = 240
+
+  @classmethod
+  def default_scroll_count(
+    cls, version: WebPowerVersion = DEFAULT_VERSION
+  ) -> int:
+    match version:
+      case WebPowerVersion.V1_1:
+        return 5
+      case WebPowerVersion.V2_0:
+        return 1
+    assert_never(version)
+
+  @classmethod
+  def default_fling_count(
+    cls, version: WebPowerVersion = DEFAULT_VERSION
+  ) -> int:
+    match version:
+      case WebPowerVersion.V1_1:
+        return 0
+      case WebPowerVersion.V2_0:
+        return 4
+    assert_never(version)
 
   @classmethod
   @override
@@ -318,6 +354,7 @@ class WebPowerScrollStory(WebPowerStory):
     stabilization_time: dt.timedelta | None = None,
     replay_scroll: TouchRecording | None = None,
     scroll_mode: ScrollMode = SYNTHETIC_SCROLL_MODE,
+    web_power_version: WebPowerVersion = DEFAULT_VERSION,
   ) -> None:
     if replay_scroll is not None and scroll_mode is not SYNTHETIC_SCROLL_MODE:
       raise ValueError(
@@ -325,8 +362,12 @@ class WebPowerScrollStory(WebPowerStory):
       )
     self.sequence: Final[ScrollSequence] = ScrollSequence(
       input_rate=_value_or(input_rate, self.DEFAULT_INPUT_RATE),
-      scroll_count=_value_or(scroll_count, self.DEFAULT_SCROLL_COUNT),
-      fling_count=_value_or(fling_count, self.DEFAULT_FLING_COUNT),
+      scroll_count=_value_or(
+        scroll_count, self.default_scroll_count(web_power_version)
+      ),
+      fling_count=_value_or(
+        fling_count, self.default_fling_count(web_power_version)
+      ),
     )
     if replay_scroll is not None:
       resolved_mode: ScrollMode = ReplayTouchScrollMode(replay_scroll)
@@ -355,11 +396,7 @@ class WebPowerScrollStory(WebPowerStory):
 
   @override
   def validate_ios_support(self) -> None:
-    if self.sequence.has_flings:
-      raise ValueError(
-        "--fling-count > 0 is not yet supported on iOS; WebDriverAgent does "
-        "not currently apply easing curves to synthetic swipes."
-      )
+    self._session.validate_ios_support()
 
   @override
   def setup(self, run: Run) -> None:
@@ -408,8 +445,10 @@ class WebPowerScrollBenchmark(WebPowerBenchmarkBase):
       action=_ScrollCountAction,
       type=NumberParser.positive_zero_int,
       default=None,
-      help="Number of scroll passes (5 swipes down and 5 up) per run "
-      f"(Default: {story_cls.DEFAULT_SCROLL_COUNT})",
+      help=(
+        "Number of scroll passes (5 swipes down and 5 up) per run (Default: "
+        f"{WebPowerVersion.format_defaults(story_cls.default_scroll_count)})"
+      ),
     )
     parser.add_argument(
       "--flings",
@@ -417,8 +456,10 @@ class WebPowerScrollBenchmark(WebPowerBenchmarkBase):
       dest="fling_count",
       type=NumberParser.positive_zero_int,
       default=None,
-      help="Number of fling passes (5 swipes down and 5 up) per run "
-      f"(Default: {story_cls.DEFAULT_FLING_COUNT})",
+      help=(
+        "Number of fling passes (5 swipes down and 5 up) per run (Default: "
+        f"{WebPowerVersion.format_defaults(story_cls.default_fling_count)})"
+      ),
     )
     parser.add_argument(
       "--input-rate",

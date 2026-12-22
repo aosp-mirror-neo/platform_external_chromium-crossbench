@@ -9,7 +9,11 @@ import unittest.mock as mock
 from typing import Iterator, override
 
 from crossbench import path as pth
-from crossbench.benchmarks.web_power.base import WebPowerSiteConfig
+from crossbench.benchmarks.web_power.base import (
+  DEFAULT_VERSION,
+  WebPowerSiteConfig,
+  WebPowerVersion,
+)
 from crossbench.benchmarks.web_power.consolidated import WebPowerBenchmark
 from crossbench.benchmarks.web_power.scroll import (
   ReplayTouchScrollMode,
@@ -45,18 +49,31 @@ from tests.crossbench.benchmarks.web_power.test_base import (
 
 class WebPowerScrollStoryTestCase(BaseCrossbenchTestCase):
   def test_instantiate_default(self) -> None:
-    story = WebPowerScrollStory(
-      name_suffix="test",
-      site_config=WebPowerSiteConfig(url="https://www.cnn.com"),
-    )
-    self.assertEqual(story.url, "https://www.cnn.com")
-    self.assertEqual(story.scroll_count, story.DEFAULT_SCROLL_COUNT)
-    self.assertEqual(story.fling_count, story.DEFAULT_FLING_COUNT)
-    self.assertEqual(
-      story.sequence.configs,
-      (GeneratorConfig(story.DEFAULT_INPUT_RATE, story.DEFAULT_SCROLL_COUNT),),
-    )
-    self.assertEqual(story.input_rate, story.DEFAULT_INPUT_RATE)
+    versions: tuple[WebPowerVersion | None, ...] = (None, *WebPowerVersion)
+    for version in versions:
+      label = version.value if version else "default"
+      with self.subTest(version=label):
+        if version is None:
+          story = WebPowerScrollStory(
+            name_suffix="test",
+            site_config=WebPowerSiteConfig(url="https://www.cnn.com"),
+          )
+          effective_version = DEFAULT_VERSION
+        else:
+          story = WebPowerScrollStory(
+            name_suffix="test",
+            site_config=WebPowerSiteConfig(url="https://www.cnn.com"),
+            web_power_version=version,
+          )
+          effective_version = version
+        self.assertEqual(story.url, "https://www.cnn.com")
+        self.assertEqual(
+          story.scroll_count, story.default_scroll_count(effective_version)
+        )
+        self.assertEqual(
+          story.fling_count, story.default_fling_count(effective_version)
+        )
+        self.assertEqual(story.input_rate, story.DEFAULT_INPUT_RATE)
 
   def test_instantiate_custom(self) -> None:
     story = WebPowerScrollStory(
@@ -134,8 +151,8 @@ class WebPowerScrollStoryTestCase(BaseCrossbenchTestCase):
 
   def _setup_and_run_android(
     self,
-    scroll_count: int = WebPowerScrollStory.DEFAULT_SCROLL_COUNT,
-    fling_count: int = WebPowerScrollStory.DEFAULT_FLING_COUNT,
+    scroll_count: int,
+    fling_count: int,
   ) -> str:
     story = WebPowerScrollStory(
       name_suffix="test",
@@ -168,12 +185,12 @@ class WebPowerScrollStoryTestCase(BaseCrossbenchTestCase):
     return pushed[0]
 
   def test_setup_and_run_android(self) -> None:
-    evemu_data = self._setup_and_run_android()
-    self.assertNotIn("E: 73.000000 0000 0000 0000", evemu_data)
+    evemu_data = self._setup_and_run_android(scroll_count=1, fling_count=0)
+    self.assertNotIn("E: 10.000000 0000 0000 0000", evemu_data)
 
   def test_setup_and_run_android_fling(self) -> None:
-    evemu_data = self._setup_and_run_android(scroll_count=1, fling_count=4)
-    self.assertEqual(evemu_data.splitlines()[-1], "E: 73.000000 0000 0000 0000")
+    evemu_data = self._setup_and_run_android(scroll_count=1, fling_count=1)
+    self.assertEqual(evemu_data.splitlines()[-1], "E: 25.750000 0000 0000 0000")
 
   def test_setup_ios_warns_on_custom_input_rate(self) -> None:
     story = WebPowerScrollStory(
@@ -194,28 +211,36 @@ class WebPowerScrollBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
   def benchmark_cls(self) -> type[WebPowerScrollBenchmark]:
     return WebPowerScrollBenchmark
 
+  def _story_from_cli(self, *cli_args: str) -> WebPowerScrollStory:
+    kwargs = WebPowerScrollBenchmark.kwargs_from_cli(self.parse_args(*cli_args))
+    return self.extract_single_story(kwargs, WebPowerScrollStory)
+
   def test_kwargs_from_cli_defaults(self) -> None:
-    args = self.parse_args("--site", "cnn")
-    kwargs = WebPowerScrollBenchmark.kwargs_from_cli(args)
-    story = self.extract_single_story(kwargs, WebPowerScrollStory)
-    self.assertEqual(story.url, "https://www.cnn.com")
-    self.assertEqual(
-      story.scroll_count, WebPowerScrollStory.DEFAULT_SCROLL_COUNT
-    )
-    self.assertEqual(
-      story.sequence.configs,
-      (
-        GeneratorConfig(
-          WebPowerScrollStory.DEFAULT_INPUT_RATE,
-          WebPowerScrollStory.DEFAULT_SCROLL_COUNT,
-        ),
-      ),
-    )
-    self.assertEqual(story.input_rate, WebPowerScrollStory.DEFAULT_INPUT_RATE)
-    self.assertEqual(story.fling_count, WebPowerScrollStory.DEFAULT_FLING_COUNT)
-    self.assertEqual(
-      story.stabilization_time, story.site_config.default_stabilization_time
-    )
+    versions: tuple[WebPowerVersion | None, ...] = (None, *WebPowerVersion)
+    for version in versions:
+      label = version.value if version else "default"
+      with self.subTest(version=label):
+        cli_args = ["--site", "cnn"]
+        if version is not None:
+          cli_args.append(f"--web-power-version={version.value}")
+        story = self._story_from_cli(*cli_args)
+        effective_version = version or DEFAULT_VERSION
+        self.assertEqual(story.url, "https://www.cnn.com")
+        self.assertEqual(
+          story.scroll_count,
+          WebPowerScrollStory.default_scroll_count(effective_version),
+        )
+        self.assertEqual(
+          story.fling_count,
+          WebPowerScrollStory.default_fling_count(effective_version),
+        )
+        self.assertEqual(
+          story.input_rate, WebPowerScrollStory.DEFAULT_INPUT_RATE
+        )
+        self.assertEqual(
+          story.stabilization_time,
+          story.site_config.default_stabilization_time,
+        )
 
   def test_kwargs_from_cli_fling_count(self) -> None:
     args = self.parse_args("--site=cnn", "--scroll-count=1", "--fling-count=4")
@@ -238,19 +263,50 @@ class WebPowerScrollBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
     self.assertEqual(story.fling_count, 3)
 
   def test_kwargs_from_cli_fling_count_zero(self) -> None:
-    args = self.parse_args("--site=cnn", "--fling-count=0")
-    kwargs = WebPowerScrollBenchmark.kwargs_from_cli(args)
-    story = self.extract_single_story(kwargs, WebPowerScrollStory)
-    self.assertEqual(story.fling_count, 0)
-    self.assertEqual(
-      story.sequence.configs,
-      (
-        GeneratorConfig(
-          WebPowerScrollStory.DEFAULT_INPUT_RATE,
-          WebPowerScrollStory.DEFAULT_SCROLL_COUNT,
-        ),
-      ),
-    )
+    for version in WebPowerVersion:
+      with self.subTest(version=version.value):
+        story = self._story_from_cli(
+          "--site=cnn",
+          f"--web-power-version={version.value}",
+          "--fling-count=0",
+        )
+        self.assertEqual(story.fling_count, 0)
+        self.assertEqual(
+          story.sequence.configs,
+          (
+            GeneratorConfig(
+              WebPowerScrollStory.DEFAULT_INPUT_RATE,
+              WebPowerScrollStory.default_scroll_count(version),
+            ),
+          ),
+        )
+
+  def test_kwargs_from_cli_scroll_count_zero(self) -> None:
+    for version in WebPowerVersion:
+      with self.subTest(version=version.value):
+        cli_args = (
+          "--site=cnn",
+          f"--web-power-version={version.value}",
+          "--scroll-count=0",
+        )
+        expected_fling = WebPowerScrollStory.default_fling_count(version)
+        if expected_fling == 0:
+          with self.assertRaisesRegex(
+            ValueError, "At least one of --scroll-count or --fling-count"
+          ):
+            self._story_from_cli(*cli_args)
+          continue
+        story = self._story_from_cli(*cli_args)
+        self.assertEqual(story.scroll_count, 0)
+        self.assertEqual(story.fling_count, expected_fling)
+        self.assertEqual(
+          story.sequence.configs,
+          (
+            GeneratorConfig.fling(
+              WebPowerScrollStory.DEFAULT_INPUT_RATE, expected_fling
+            ),
+          ),
+        )
 
   def test_kwargs_from_cli_fling_count_invalid(self) -> None:
     with self.assertRaisesRegex(argparse.ArgumentError, "--fling-count"):
@@ -341,21 +397,31 @@ class WebPowerScrollBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
     self.assertEqual(story.scroll_count, 8)
     self.assertEqual(story.input_rate, 60)
 
-  def test_configure_ios_browsers_upgrades_to_wda(self) -> None:
-    args = self.parse_args("--site=cnn")
+  def _parse_ios_args(self, *cli_args: str) -> argparse.Namespace:
+    args = self.parse_args(*cli_args)
+    ios_driver = DriverConfig(BrowserDriverType.IOS, device_id="00001111")
+    args.browser = [BrowserConfig("safari", ios_driver)]
+    return args
+
+  def test_configure_ios_browsers_without_flings_upgrades_to_wda(self) -> None:
     with mock.patch.object(DriverConfig, "validate_ios"):
-      ios_driver = DriverConfig(BrowserDriverType.IOS, device_id="00001111")
-      args.browser = [BrowserConfig("safari", ios_driver)]
+      args = self._parse_ios_args("--site=cnn", "--fling-count=0")
       WebPowerScrollBenchmark.kwargs_from_cli(args)
     self.assertEqual(
       args.browser[0].driver.driver_type, BrowserDriverType.IOS_WDA
     )
 
-  def test_configure_ios_browsers_mixed_wda_raises(self) -> None:
-    args = self.parse_args("--site=cnn")
+  def test_configure_ios_browsers_fling_raises(self) -> None:
     with mock.patch.object(DriverConfig, "validate_ios"):
-      ios_driver = DriverConfig(BrowserDriverType.IOS, device_id="00001111")
-    args.browser = [BrowserConfig("safari", ios_driver)]
+      args = self._parse_ios_args("--site=cnn", "--fling-count=1")
+      with self.assertRaisesRegex(
+        ValueError, "--fling-count > 0 is not yet supported on iOS"
+      ):
+        WebPowerScrollBenchmark.kwargs_from_cli(args)
+
+  def test_configure_ios_browsers_mixed_wda_raises(self) -> None:
+    with mock.patch.object(DriverConfig, "validate_ios"):
+      args = self._parse_ios_args("--site=cnn")
     site_cfg = WebPowerSiteConfig(url="https://www.cnn.com")
     stories = [
       WebPowerScrollStory("cnn", site_cfg),
@@ -366,15 +432,20 @@ class WebPowerScrollBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
     ):
       WebPowerScrollBenchmark._configure_ios_browsers(args, stories)
 
-  def test_configure_ios_browsers_fling_raises(self) -> None:
-    args = self.parse_args("--site=cnn", "--fling-count=4")
+  def test_configure_ios_browsers_replay_scroll_allowed(self) -> None:
+    recording_path = self._write_recording_file()
     with mock.patch.object(DriverConfig, "validate_ios"):
-      ios_driver = DriverConfig(BrowserDriverType.IOS, device_id="00001111")
-      args.browser = [BrowserConfig("safari", ios_driver)]
-      with self.assertRaisesRegex(
-        ValueError, "--fling-count > 0 is not yet supported on iOS"
-      ):
-        WebPowerScrollBenchmark.kwargs_from_cli(args)
+      for version in WebPowerVersion:
+        with self.subTest(version=version.value):
+          args = self._parse_ios_args(
+            "--site=cnn",
+            f"--web-power-version={version.value}",
+            f"--replay-scroll={recording_path}",
+          )
+          WebPowerScrollBenchmark.kwargs_from_cli(args)
+          self.assertEqual(
+            args.browser[0].driver.driver_type, BrowserDriverType.IOS_WDA
+          )
 
   def test_setup_ios_fling_raises(self) -> None:
     story = WebPowerScrollStory(

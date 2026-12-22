@@ -188,23 +188,41 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
         story.stabilization_time, story.site_config.default_stabilization_time
       )
 
+  def _stories_for_version(
+    self, version: WebPowerVersion | None
+  ) -> tuple[WebPowerStory, ...]:
+    if version is None:
+      args = self.parse_args()
+    else:
+      args = self.parse_args(f"--web-power-version={version.value}")
+    return self.extract_stories(WebPowerBenchmark.kwargs_from_cli(args))
+
   def test_kwargs_from_cli_defaults_scroll(self) -> None:
-    kwargs = WebPowerBenchmark.kwargs_from_cli(self.parse_args())
-    # test_kwargs_from_cli_defaults_instantiates_all_types ensures
-    # we have at least one.
-    for story in self.extract_stories(kwargs):
-      if not isinstance(story, WebPowerScrollStory):
-        continue
-      self.assertEqual(
-        story.scroll_count, WebPowerScrollStory.DEFAULT_SCROLL_COUNT
-      )
-      self.assertEqual(story.input_rate, WebPowerScrollStory.DEFAULT_INPUT_RATE)
-      self.assertEqual(
-        story.fling_count, WebPowerScrollStory.DEFAULT_FLING_COUNT
-      )
-      self.assertEqual(
-        story.stabilization_time, story.site_config.default_stabilization_time
-      )
+    versions: tuple[WebPowerVersion | None, ...] = (None, *WebPowerVersion)
+    for version in versions:
+      label = version.value if version else "default"
+      with self.subTest(version=label):
+        effective_version = version or DEFAULT_VERSION
+        # test_kwargs_from_cli_defaults_instantiates_all_types ensures
+        # we have at least one.
+        for story in self._stories_for_version(version):
+          if not isinstance(story, WebPowerScrollStory):
+            continue
+          self.assertEqual(
+            story.scroll_count,
+            WebPowerScrollStory.default_scroll_count(effective_version),
+          )
+          self.assertEqual(
+            story.input_rate, WebPowerScrollStory.DEFAULT_INPUT_RATE
+          )
+          self.assertEqual(
+            story.fling_count,
+            WebPowerScrollStory.default_fling_count(effective_version),
+          )
+          self.assertEqual(
+            story.stabilization_time,
+            story.site_config.default_stabilization_time,
+          )
 
   def test_kwargs_from_cli_defaults_page_load(self) -> None:
     kwargs = WebPowerBenchmark.kwargs_from_cli(self.parse_args())
@@ -225,23 +243,38 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
       )
 
   def test_kwargs_from_cli_defaults_media_playback(self) -> None:
-    kwargs = WebPowerBenchmark.kwargs_from_cli(self.parse_args())
-    # test_kwargs_from_cli_defaults_instantiates_all_types ensures
-    # we have at least one.
-    for story in self.extract_stories(kwargs):
-      if not isinstance(story, WebPowerMediaPlaybackStory):
-        continue
-      self.assertEqual(
-        story.playback_duration, WebPowerMediaPlaybackStory.DEFAULT_DURATION
-      )
-      self.assertEqual(
-        story.stabilization_time, story.site_config.default_stabilization_time
-      )
-      self.assertEqual(story.stats, WebPowerMediaPlaybackStory.DEFAULT_STATS)
-      self.assertEqual(story.volume, WebPowerMediaPlaybackStory.DEFAULT_VOLUME)
-      self.assertEqual(
-        story.ambient_mode, WebPowerMediaPlaybackStory.DEFAULT_AMBIENT_MODE
-      )
+    versions: tuple[WebPowerVersion | None, ...] = (None, *WebPowerVersion)
+    for version in versions:
+      label = version.value if version else "default"
+      with self.subTest(version=label):
+        effective_version = version or DEFAULT_VERSION
+        expected_inline_ratio = WebPowerMediaPlaybackStory.default_inline_ratio(
+          effective_version
+        )
+        # test_kwargs_from_cli_defaults_instantiates_all_types ensures
+        # we have at least one.
+        for story in self._stories_for_version(version):
+          if not isinstance(story, WebPowerMediaPlaybackStory):
+            continue
+          self.assertEqual(
+            story.playback_duration,
+            WebPowerMediaPlaybackStory.DEFAULT_DURATION,
+          )
+          self.assertEqual(
+            story.stabilization_time,
+            story.site_config.default_stabilization_time,
+          )
+          self.assertEqual(
+            story.stats, WebPowerMediaPlaybackStory.DEFAULT_STATS
+          )
+          self.assertEqual(
+            story.volume, WebPowerMediaPlaybackStory.DEFAULT_VOLUME
+          )
+          self.assertEqual(
+            story.ambient_mode, WebPowerMediaPlaybackStory.DEFAULT_AMBIENT_MODE
+          )
+          self.assertEqual(story.inline_ratio, expected_inline_ratio)
+          self.assertEqual(story.fullscreen, expected_inline_ratio == 0.0)
 
   def test_kwargs_from_cli_custom_duration_override(self) -> None:
     # Specifying an explicit --duration should override duration for all tests
@@ -411,21 +444,6 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
     self.assertEqual(stories[3].ambient_mode, AmbientMode.ON)
     self.assertEqual(stories[3].inline_ratio, 1.0)
     self.assertFalse(stories[3].fullscreen)
-
-  def test_kwargs_from_cli_v2_defaults(self) -> None:
-    benchmark = WebPowerBenchmark.from_cli_args(
-      self.parse_args("--web-power-version=2")
-    )
-    self.assertIs(benchmark.web_power_version, WebPowerVersion.V2_0)
-    self.assertEqual(benchmark.version(), (2, 0, 0))
-    self.assertEqual(len(benchmark.stories), 10)
-    for story in benchmark.stories:
-      if isinstance(story, WebPowerMediaPlaybackStory):
-        self.assertEqual(
-          story.inline_ratio,
-          WebPowerMediaPlaybackStory.default_inline_ratio(WebPowerVersion.V2_0),
-        )
-        self.assertFalse(story.fullscreen)
 
 
 class WebPowerConsolidatedCliTestCase(BaseCliTestCase):
