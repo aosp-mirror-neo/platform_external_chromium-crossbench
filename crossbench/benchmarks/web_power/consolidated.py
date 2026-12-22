@@ -67,3 +67,9 @@ class WebPowerBenchmark(WebPowerBenchmarkBase):
   def validate_scenario_cli_args(cls, args: argparse.Namespace) -> None:
     for benchmark_cls in WebPowerBenchmarkBase.scenario_benchmarks():
       benchmark_cls.validate_scenario_cli_args(args)
+
+  @classmethod
+  @override
+  def apply_scenario_fast_defaults(cls, args: argparse.Namespace) -> None:
+    for benchmark_cls in WebPowerBenchmarkBase.scenario_benchmarks():
+      benchmark_cls.apply_scenario_fast_defaults(args)

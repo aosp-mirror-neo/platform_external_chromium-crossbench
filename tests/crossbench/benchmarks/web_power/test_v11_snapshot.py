@@ -65,6 +65,7 @@ from crossbench.benchmarks.web_power.volume_helper import VolumeMode
 from crossbench.browsers.attributes import BrowserAttributes
 from crossbench.cli.config.network import NetworkConfig
 from crossbench.cli.parser import CBArgumentParser
+from crossbench.env.runner_env import ValidationMode
 from crossbench.parse import ObjectParser
 from crossbench.plt.display_info import DisplayResolution
 from crossbench.plt.ios import IOSPlatform
@@ -366,16 +367,14 @@ _FAST_PAGE_LOAD: Final[dict[str, object]] = {
   "page_load_count": 2,
   "interval": _seconds(1),
 }
-_FAST_SCROLL: Final[dict[str, object]] = {"scroll_count": 1}
-
 _EXPECTED_V11_FAST_OVERRIDES: Final[
   dict[type[WebPowerBenchmarkBase], dict[str, object]]
 ] = {
-  WebPowerBenchmark: {**_FAST_BASE, **_FAST_PAGE_LOAD, **_FAST_SCROLL},
+  WebPowerBenchmark: {**_FAST_BASE, **_FAST_PAGE_LOAD},
   WebPowerIdleBenchmark: _FAST_BASE,
   WebPowerMediaPlaybackBenchmark: _FAST_BASE,
   WebPowerPageLoadBenchmark: {**_FAST_BASE, **_FAST_PAGE_LOAD},
-  WebPowerScrollBenchmark: {**_FAST_BASE, **_FAST_SCROLL},
+  WebPowerScrollBenchmark: _FAST_BASE,
 }
 
 _SITE_STORIES: Final[tuple[str, ...]] = ("ajnews", "cnn", "msn")
@@ -762,10 +761,13 @@ class WebPowerV11SnapshotTestCase(BaseWebPowerBenchmarkTestCase):
     fast: bool = False,
   ) -> argparse.Namespace:
     parser = CBArgumentParser()
-    parser.set_defaults(config=None)
+    parser.set_defaults(config=None, fast=None)
     benchmark_cls.add_cli_arguments(parser)
     if fast:
-      parser.set_defaults(**benchmark_cls.fast_mode_default_overrides())
+      parser.set_defaults(
+        fast=ValidationMode.THROW.value,
+        **benchmark_cls.fast_mode_default_overrides(),
+      )
     parsed_args = parser.parse_args(list(args))
     parsed_args.browser = ()
     parsed_args.network_config = NetworkConfig.default()
@@ -836,12 +838,14 @@ class WebPowerV11SnapshotTestCase(BaseWebPowerBenchmarkTestCase):
         self.assertEqual(benchmark_cls.fast_mode_default_overrides(), expected)
 
   def test_v11_fast_mode_canonical_stories(self) -> None:
-    benchmark = self._create(WebPowerBenchmark, fast=True)
-    self._assert_stories(
-      benchmark,
-      _EXPECTED_V11_FAST_CANONICAL_STORIES,
-      tuple(_EXPECTED_V11_FAST_CANONICAL_STORIES),
-    )
+    for version_args in _V11_VERSION_ARGS:
+      with self.subTest(version_args=version_args):
+        benchmark = self._create(WebPowerBenchmark, *version_args, fast=True)
+        self._assert_stories(
+          benchmark,
+          _EXPECTED_V11_FAST_CANONICAL_STORIES,
+          tuple(_EXPECTED_V11_FAST_CANONICAL_STORIES),
+        )
 
   def test_v11_standalone_commands(self) -> None:
     for benchmark_cls, expected in _EXPECTED_V11_STANDALONE.items():

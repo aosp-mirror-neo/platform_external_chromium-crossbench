@@ -905,6 +905,7 @@ class WebPowerBenchmarkBaseTestCase(BaseWebPowerBenchmarkTestCase):
       default=MockWebPowerBenchmark.default_probe_config_path(),
     )
     # Add necessary arguments that would have been added by parent CLI commands.
+    parser.set_defaults(fast=None)
     parser.add_argument("--browser", action="append", default=[])
     parser.add_argument("--probe", action="append", default=[])
     parser.add_argument("--no-probe", action="store_true", default=False)

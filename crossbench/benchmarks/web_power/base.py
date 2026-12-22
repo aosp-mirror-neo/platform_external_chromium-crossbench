@@ -508,6 +508,11 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
     del args
 
   @classmethod
+  def apply_scenario_fast_defaults(cls, args: argparse.Namespace) -> None:
+    del args
+
+  @classmethod
+  @override
   def fast_mode_default_overrides(cls) -> dict[str, object]:
     overrides = super().fast_mode_default_overrides()
     overrides["duration"] = dt.timedelta(seconds=3)
@@ -797,6 +802,8 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
   @override
   def kwargs_from_cli(cls, args: argparse.Namespace) -> dict[str, object]:
     cls.validate_scenario_cli_args(args)
+    if args.fast is not None:
+      cls.apply_scenario_fast_defaults(args)
     kwargs = super().kwargs_from_cli(args)
     stories = cast(Sequence[WebPowerStory], kwargs["stories"])
     cls._configure_ios_browsers(args, stories)

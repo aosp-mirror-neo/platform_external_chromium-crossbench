@@ -32,6 +32,7 @@ from crossbench.cli.config.driver import DriverConfig
 from crossbench.cli.config.driver_type import BrowserDriverType
 from crossbench.cli.config.network import NetworkConfig
 from crossbench.cli.parser import CBArgumentParser
+from crossbench.env.runner_env import ValidationMode
 from crossbench.plt.display_info import DisplayResolution
 from crossbench.plt.ios import IOSPlatform
 from crossbench.plt.wda import (
@@ -447,6 +448,54 @@ class WebPowerScrollBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
             args.browser[0].driver.driver_type, BrowserDriverType.IOS_WDA
           )
 
+  def _fast_story_from_cli(self, *cli_args: str) -> WebPowerScrollStory:
+    args = self.parse_args(*cli_args)
+    args.fast = ValidationMode.THROW.value
+    kwargs = WebPowerScrollBenchmark.kwargs_from_cli(args)
+    return self.extract_single_story(kwargs, WebPowerScrollStory)
+
+  def test_fast_mode_defaults_by_version(self) -> None:
+    versions: tuple[WebPowerVersion | None, ...] = (None, *WebPowerVersion)
+    for version in versions:
+      label = version.value if version else "default"
+      with self.subTest(version=label):
+        cli_args = ["--site=cnn"]
+        if version is not None:
+          cli_args.append(f"--web-power-version={version.value}")
+        story = self._fast_story_from_cli(*cli_args)
+        effective_version = version or DEFAULT_VERSION
+        self.assertEqual(
+          story.scroll_count,
+          WebPowerScrollBenchmark.fast_scroll_count(effective_version),
+        )
+        self.assertEqual(
+          story.fling_count,
+          WebPowerScrollBenchmark.fast_fling_count(effective_version),
+        )
+
+  def test_fast_mode_preserves_explicit_counts(self) -> None:
+    for version in WebPowerVersion:
+      version_arg = f"--web-power-version={version.value}"
+      fast_scroll = WebPowerScrollBenchmark.fast_scroll_count(version)
+      fast_fling = WebPowerScrollBenchmark.fast_fling_count(version)
+      explicit_scroll = fast_scroll + 2
+      explicit_fling = fast_fling + 2
+      scroll_arg = f"--scroll-count={explicit_scroll}"
+      fling_arg = f"--fling-count={explicit_fling}"
+      cases: tuple[tuple[tuple[str, ...], int, int], ...] = (
+        ((scroll_arg,), explicit_scroll, fast_fling),
+        ((fling_arg,), fast_scroll, explicit_fling),
+        (("--scroll-count=0", fling_arg), 0, explicit_fling),
+        ((scroll_arg, "--fling-count=0"), explicit_scroll, 0),
+      )
+      for extra_args, expected_scrolls, expected_flings in cases:
+        with self.subTest(version=version.value, args=extra_args):
+          story = self._fast_story_from_cli(
+            "--site=cnn", version_arg, *extra_args
+          )
+          self.assertEqual(story.scroll_count, expected_scrolls)
+          self.assertEqual(story.fling_count, expected_flings)
+
   def test_setup_ios_fling_raises(self) -> None:
     story = WebPowerScrollStory(
       name_suffix="cnn",
@@ -540,9 +589,12 @@ class WebPowerScrollBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
   def test_replay_scroll_cli_conflicts_and_fast_mode(self) -> None:
     recording_path = self._write_recording_file()
 
-    # Fast mode sets scroll_count default without marking it explicit.
+    # Fast mode with --replay-scroll skips applying fast scroll/fling defaults.
     parser = self.create_parser()
-    parser.set_defaults(**WebPowerScrollBenchmark.fast_mode_default_overrides())
+    parser.set_defaults(
+      fast=ValidationMode.THROW.value,
+      **WebPowerScrollBenchmark.fast_mode_default_overrides(),
+    )
     fast_args = parser.parse_args(
       ["--site=cnn", f"--replay-scroll={recording_path}"]
     )
@@ -579,6 +631,7 @@ class WebPowerScrollBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
   def test_consolidated_web_power_validates_replay_scroll_and_ios(self) -> None:
     recording_path = self._write_recording_file()
     parser = CBArgumentParser()
+    parser.set_defaults(fast=None)
     WebPowerBenchmark.add_cli_arguments(parser)
 
     conflict_args = parser.parse_args(

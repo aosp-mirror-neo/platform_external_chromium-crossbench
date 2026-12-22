@@ -31,7 +31,7 @@ class BaseBenchmarkTestCase(BaseCrossbenchTestCase, metaclass=abc.ABCMeta):
 
   def create_parser(self) -> CBArgumentParser:
     parser = CBArgumentParser()
-    parser.set_defaults(config=None)
+    parser.set_defaults(config=None, fast=None)
     self.benchmark_cls.add_cli_arguments(parser)
     return parser
 

@@ -3,7 +3,6 @@
 # found in the LICENSE file.
 
 import abc
-import argparse
 import atexit
 import dataclasses
 import logging
@@ -31,27 +30,12 @@ from crossbench.parse import NumberParser
 from crossbench.plt.ios import IOSPlatform
 
 if TYPE_CHECKING:
+  import argparse
   import datetime as dt
 
   from crossbench.cli.parser import CBArgumentParser
   from crossbench.runner.run import Run
   from crossbench.runner.runner import Runner
-
-
-class _ScrollCountAction(argparse.Action):
-  """Stores --scroll-count and marks scroll_count_explicit True."""
-
-  @override
-  def __call__(
-    self,
-    parser: argparse.ArgumentParser,
-    namespace: argparse.Namespace,
-    values: object,
-    option_string: str | None = None,
-  ) -> None:
-    del parser, option_string
-    namespace.scroll_count = values
-    namespace.scroll_count_explicit = True
 
 
 @dataclasses.dataclass(frozen=True)
@@ -429,7 +413,6 @@ class WebPowerScrollBenchmark(WebPowerBenchmarkBase):
   NAME: ClassVar = f"{WebPowerBenchmarkBase.NAME}-scroll"
   DEFAULT_STORY_CLS: ClassVar[type[WebPowerScrollStory]] = WebPowerScrollStory
   STORY_FILTER_CLS: ClassVar = WebPowerScrollStoryFilter
-  FAST_MODE_SCROLL_COUNT: ClassVar[int] = 1
 
   @classmethod
   @override
@@ -437,12 +420,10 @@ class WebPowerScrollBenchmark(WebPowerBenchmarkBase):
     cls, parser: CBArgumentParser
   ) -> CBArgumentParser:
     story_cls = cls.DEFAULT_STORY_CLS
-    parser.set_defaults(scroll_count_explicit=False)
     parser.add_argument(
       "--scrolls",
       "--scroll-count",
       dest="scroll_count",
-      action=_ScrollCountAction,
       type=NumberParser.positive_zero_int,
       default=None,
       help=(
@@ -487,7 +468,7 @@ class WebPowerScrollBenchmark(WebPowerBenchmarkBase):
     if args.replay_scroll is None:
       return
     if (
-      args.scroll_count_explicit
+      args.scroll_count is not None
       or args.fling_count is not None
       or args.input_rate is not None
     ):
@@ -497,8 +478,22 @@ class WebPowerScrollBenchmark(WebPowerBenchmarkBase):
       )
 
   @classmethod
+  def fast_scroll_count(cls, version: WebPowerVersion) -> int:
+    """--fast runs at most one scroll pass, staying 0 if unused by version."""
+    return min(cls.DEFAULT_STORY_CLS.default_scroll_count(version), 1)
+
+  @classmethod
+  def fast_fling_count(cls, version: WebPowerVersion) -> int:
+    """--fast runs at most one fling pass, staying 0 if unused by version."""
+    return min(cls.DEFAULT_STORY_CLS.default_fling_count(version), 1)
+
+  @classmethod
   @override
-  def fast_mode_default_overrides(cls) -> dict[str, object]:
-    overrides = super().fast_mode_default_overrides()
-    overrides["scroll_count"] = cls.FAST_MODE_SCROLL_COUNT
-    return overrides
+  def apply_scenario_fast_defaults(cls, args: argparse.Namespace) -> None:
+    if args.replay_scroll is not None:
+      return
+    version = args.web_power_version
+    if args.scroll_count is None:
+      args.scroll_count = cls.fast_scroll_count(version)
+    if args.fling_count is None:
+      args.fling_count = cls.fast_fling_count(version)

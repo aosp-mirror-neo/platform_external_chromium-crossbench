@@ -25,7 +25,10 @@ from crossbench.benchmarks.web_power.media_playback import (
 )
 from crossbench.benchmarks.web_power.page_load import WebPowerPageLoadStory
 from crossbench.benchmarks.web_power.probe import WebPowerProbe
-from crossbench.benchmarks.web_power.scroll import WebPowerScrollStory
+from crossbench.benchmarks.web_power.scroll import (
+  WebPowerScrollBenchmark,
+  WebPowerScrollStory,
+)
 from crossbench.benchmarks.web_power.volume_helper import VolumeMode
 from crossbench.browsers.attributes import BrowserAttributes
 from crossbench.cli.parser import CBArgumentParser
@@ -536,6 +539,42 @@ class WebPowerConsolidatedCliTestCase(BaseCliTestCase):
     self.assertIn("bits", probe_names)
     self.assertIn("perfetto", probe_names)
     self.assertIn("trace_processor", probe_names)
+
+  def test_fast_mode_cli_scroll_defaults_by_version(self) -> None:
+    subcommands = (
+      ("web-power", "--stories=scroll-cnn", "--fast"),
+      ("web-power", "--stories=scroll-cnn", "--fast=skip"),
+      ("web-power-scroll", "--site=cnn", "--fast"),
+    )
+    for subcommand_name, story_arg, fast_flag in subcommands:
+      for version in WebPowerVersion:
+        with self.subTest(
+          subcommand=subcommand_name,
+          fast_flag=fast_flag,
+          version=version.value,
+        ):
+          with self._patch_get_browser_cls():
+            cli = self.run_cli(
+              subcommand_name,
+              "--browser=chrome",
+              "--dry-run",
+              "--throw",
+              story_arg,
+              fast_flag,
+              f"--web-power-version={version.value}",
+            )
+          subcommand = cli.last_subcommand
+          assert isinstance(subcommand, BenchmarkSubcommand)
+          (scroll_story,) = subcommand.runner.benchmark.stories
+          assert isinstance(scroll_story, WebPowerScrollStory)
+          self.assertEqual(
+            scroll_story.scroll_count,
+            WebPowerScrollBenchmark.fast_scroll_count(version),
+          )
+          self.assertEqual(
+            scroll_story.fling_count,
+            WebPowerScrollBenchmark.fast_fling_count(version),
+          )
 
 
 if __name__ == "__main__":
