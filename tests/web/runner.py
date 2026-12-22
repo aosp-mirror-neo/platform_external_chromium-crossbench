@@ -56,7 +56,7 @@ WEB_PROJECTS: Final[tuple[WebProject, ...]] = (
   WebProject(LOADLINE_WEB_RUNNER_DIR),
   WebProject(
     WEB_RUNNER_DIR,
-    test_filters=("tests/page/",),
+    test_filters=("tests/unit/", "tests/page/"),
   ),
 )
 
