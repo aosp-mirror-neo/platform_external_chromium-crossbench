@@ -3,8 +3,10 @@
 # found in the LICENSE file.
 
 import argparse
+import dataclasses
 import datetime as dt
 import io
+import json
 import pathlib
 import unittest
 from typing import TYPE_CHECKING, Any, ClassVar, Mapping, Sequence, override
@@ -205,6 +207,27 @@ class WebPowerStoryTestCase(unittest.TestCase):
         self.assertEqual(len(site_config.archive_md5_hash), 16)
       else:
         self.assertEqual(site_config.archive_md5_hash, b"")
+
+  def test_all_sites_have_valid_response_transformations(self) -> None:
+    for site_config in WebPowerStory.SITES.values():
+      if not (rel_path := site_config.response_transformations_rel_path):
+        continue
+      rules_path: pth.LocalPath = config.config_dir() / rel_path
+      self.assertTrue(rules_path.is_file(), f"Missing rules file: {rules_path}")
+      rules: list[dict[str, object]] = json.loads(
+        rules_path.read_text(encoding="utf-8")
+      )
+      self.assertIsInstance(rules, list)
+      self.assertTrue(rules)
+      for rule in rules:
+        if script := rule.get("InjectedScript"):
+          self.assertIsInstance(script, str)
+          assert isinstance(script, str)
+          self.assertEqual(pth.LocalPath(script).name, script)
+          script_path: pth.LocalPath = rules_path.parent / script
+          self.assertTrue(
+            script_path.is_file(), f"Missing sibling script: {script_path}"
+          )
 
   def test_setup_pre_recorded_site_network_sets_expected_md5_hash(self) -> None:
     args = argparse.Namespace(site="cnn", network_config=None, browser=())
@@ -1502,6 +1525,61 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
       self.assertIsNotNone(rules_file)
       self.assertTrue(pathlib.Path(rules_file).exists())
       self.mock_download.assert_not_called()
+
+  def test_setup_session_network_site_rules(self) -> None:
+    rel_path: pth.LocalPath = pth.LocalPath(
+      "benchmark/web_power/test_rules.json"
+    )
+    site_with_rules: WebPowerSiteConfig = dataclasses.replace(
+      MockWebPowerStory.SITES["ajnews"],
+      response_transformations_rel_path=rel_path,
+    )
+    self.enterContext(
+      mock.patch.dict(MockWebPowerStory.SITES, {"ajnews": site_with_rules})
+    )
+    self.enterContext(
+      mock.patch.object(
+        self.platform, "sh_stdout", return_value='{"Metadata": {}}'
+      )
+    )
+
+    benchmark, network, session = self._create_session(site_key="ajnews")
+
+    rules_path: pth.LocalPath = config.config_dir() / rel_path
+    self.fs.create_file(rules_path)
+
+    benchmark.setup_session_network(session)
+    self.assertEqual(network.response_transformations_file, rules_path)
+
+  def test_setup_session_network_site_rules_skipped_for_custom_wpr(
+    self,
+  ) -> None:
+    rel_path: pth.LocalPath = pth.LocalPath(
+      "benchmark/web_power/test_rules.json"
+    )
+    site_with_rules: WebPowerSiteConfig = dataclasses.replace(
+      MockWebPowerStory.SITES["ajnews"],
+      response_transformations_rel_path=rel_path,
+    )
+    self.enterContext(
+      mock.patch.dict(MockWebPowerStory.SITES, {"ajnews": site_with_rules})
+    )
+    self.enterContext(
+      mock.patch.object(
+        self.platform, "sh_stdout", return_value='{"Metadata": {}}'
+      )
+    )
+
+    archive_path: pth.LocalPath = pth.LocalPath("/tmp/custom_archive.wprgo")
+    self.fs.create_file(archive_path)
+
+    benchmark, network, session = self._create_session(
+      site_key="ajnews", has_custom_network=True
+    )
+    network.set_archive_path(archive_path)
+
+    benchmark.setup_session_network(session)
+    self.assertIsNone(network.response_transformations_file)
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ from typing import (
 )
 
 from crossbench import config
+from crossbench import path as pth
 from crossbench.action_runner.action.enums import WindowTarget
 from crossbench.benchmarks.base import (
   StoryFilter,
@@ -55,7 +56,6 @@ from crossbench.stories.story import Story
 if TYPE_CHECKING:
   import argparse
 
-  from crossbench import path as pth
   from crossbench.action_runner.config import ActionRunnerConfig
   from crossbench.benchmarks.base import VersionParts
   from crossbench.browsers.attributes import BrowserAttributes
@@ -136,6 +136,7 @@ class WebPowerSiteConfig:
   archive: str | None = None
   archive_md5_hash: bytes = b""
   default_stabilization_time: dt.timedelta = dt.timedelta(seconds=10)
+  response_transformations_rel_path: pth.LocalPath | None = None
 
 
 class WebPowerStory(Story):
@@ -636,12 +637,28 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
       network.set_archive_path(local_archive_path)
 
     if network.archive_path:
-      self._setup_single_wpr_transformation(session.host_platform, network)
+      self._setup_single_wpr_transformation(
+        session.host_platform,
+        network,
+        self._resolve_response_transformations_file(story.site_config),
+      )
+
+  def _resolve_response_transformations_file(
+    self, site_config: WebPowerSiteConfig
+  ) -> pth.LocalPath | None:
+    if self._has_custom_network:
+      return None
+    if rules_rel_path := site_config.response_transformations_rel_path:
+      return config.config_dir() / rules_rel_path
+    return None
 
   def _setup_single_wpr_transformation(
-    self, host_platform: Platform, network: WprReplayNetwork
+    self,
+    host_platform: Platform,
+    network: WprReplayNetwork,
+    site_rules_file: pth.LocalPath | None = None,
   ) -> None:
-    network.set_response_transformations_file(None)
+    network.set_response_transformations_file(site_rules_file)
     metadata = WprBannerDismisser.read_metadata(
       host_platform, network.archive_path
     )

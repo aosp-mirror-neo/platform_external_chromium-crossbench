@@ -67,6 +67,10 @@ class WprReplayNetwork(ReplayNetwork):
     self._http_port: Final[int | None] = http_port
     self._https_port: Final[int | None] = https_port
 
+  @property
+  def response_transformations_file(self) -> pth.LocalPath | None:
+    return self._response_transformations_file
+
   def set_response_transformations_file(
     self, file: pth.LocalPath | None
   ) -> None:
