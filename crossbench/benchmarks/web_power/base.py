@@ -637,7 +637,7 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
       network.set_archive_path(local_archive_path)
 
     if network.archive_path:
-      self._setup_single_wpr_transformation(
+      self._setup_wpr_transformations(
         session.host_platform,
         network,
         self._resolve_response_transformations_file(story.site_config),
@@ -652,7 +652,7 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
       return config.config_dir() / rules_rel_path
     return None
 
-  def _setup_single_wpr_transformation(
+  def _setup_wpr_transformations(
     self,
     host_platform: Platform,
     network: WprReplayNetwork,
@@ -664,7 +664,9 @@ class WebPowerBenchmarkBase(SubStoryBenchmark):
     )
     if res := WprBannerDismisser.create_rules(metadata):
       js_payload, target_url = res
-      rules_file = WprBannerDismisser.serialize_rules(js_payload, target_url)
+      rules_file: pth.LocalPath = WprBannerDismisser.serialize_rules(
+        js_payload, target_url, base_rules_file=site_rules_file
+      )
       network.set_response_transformations_file(rules_file)
 
   @classmethod

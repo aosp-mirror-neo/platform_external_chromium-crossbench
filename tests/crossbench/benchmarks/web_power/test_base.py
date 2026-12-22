@@ -1286,6 +1286,24 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
     self.addCleanup(download_gcs_patcher.stop)
     self.mock_download.side_effect = lambda url, path: self.fs.create_file(path)
 
+    dismisser_file: pathlib.Path = (
+      pathlib.Path(wpr_helpers.__file__).parent / "dismisser.js"
+    )
+    self.fs.add_real_file(dismisser_file)
+
+  def _patch_site_rules(self, site_key: str = "ajnews") -> pth.LocalPath:
+    rel_path: pth.LocalPath = pth.LocalPath(
+      "benchmark/web_power/test_rules.json"
+    )
+    site_with_rules: WebPowerSiteConfig = dataclasses.replace(
+      MockWebPowerStory.SITES[site_key],
+      response_transformations_rel_path=rel_path,
+    )
+    self.enterContext(
+      mock.patch.dict(MockWebPowerStory.SITES, {site_key: site_with_rules})
+    )
+    return config.config_dir() / rel_path
+
   def _create_session(
     self,
     site_key: str | None = None,
@@ -1345,8 +1363,6 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
   def test_setup_session_network_with_cookie_banner(self) -> None:
     benchmark, network, session = self._create_session(site_key="cnn")
     self.fs.create_file(self.platform.path("/tmp/cnn_archive.wprgo"))
-    dismisser_file = pathlib.Path(wpr_helpers.__file__).parent / "dismisser.js"
-    self.fs.add_real_file(dismisser_file)
 
     with mock.patch.object(
       self.platform,
@@ -1368,8 +1384,6 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
   def test_setup_session_network_with_cookie_banner_no_role(self) -> None:
     benchmark, network, session = self._create_session(site_key="cnn")
     self.fs.create_file(self.platform.path("/tmp/cnn_archive.wprgo"))
-    dismisser_file = pathlib.Path(wpr_helpers.__file__).parent / "dismisser.js"
-    self.fs.add_real_file(dismisser_file)
 
     with mock.patch.object(
       self.platform,
@@ -1445,8 +1459,6 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
     benchmark1, network, session1 = self._create_session(site_key="cnn")
     benchmark2, _, session2 = self._create_session(site_key="youtube")
     session2.network = network
-    dismisser_file = pathlib.Path(wpr_helpers.__file__).parent / "dismisser.js"
-    self.fs.add_real_file(dismisser_file)
 
     cnn_metadata = (
       'Dismisser target: button,button,"Accept All",https://www.cnn.com'
@@ -1483,9 +1495,6 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
     )
     network.set_archive_path(archive_path)
 
-    dismisser_file = pathlib.Path(wpr_helpers.__file__).parent / "dismisser.js"
-    self.fs.add_real_file(dismisser_file)
-
     with mock.patch.object(
       self.platform,
       "sh_stdout",
@@ -1509,9 +1518,6 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
     )
     network.set_archive_path(archive_path)
 
-    dismisser_file = pathlib.Path(wpr_helpers.__file__).parent / "dismisser.js"
-    self.fs.add_real_file(dismisser_file)
-
     with mock.patch.object(
       self.platform,
       "sh_stdout",
@@ -1527,16 +1533,7 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
       self.mock_download.assert_not_called()
 
   def test_setup_session_network_site_rules(self) -> None:
-    rel_path: pth.LocalPath = pth.LocalPath(
-      "benchmark/web_power/test_rules.json"
-    )
-    site_with_rules: WebPowerSiteConfig = dataclasses.replace(
-      MockWebPowerStory.SITES["ajnews"],
-      response_transformations_rel_path=rel_path,
-    )
-    self.enterContext(
-      mock.patch.dict(MockWebPowerStory.SITES, {"ajnews": site_with_rules})
-    )
+    rules_path: pth.LocalPath = self._patch_site_rules()
     self.enterContext(
       mock.patch.object(
         self.platform, "sh_stdout", return_value='{"Metadata": {}}'
@@ -1544,8 +1541,6 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
     )
 
     benchmark, network, session = self._create_session(site_key="ajnews")
-
-    rules_path: pth.LocalPath = config.config_dir() / rel_path
     self.fs.create_file(rules_path)
 
     benchmark.setup_session_network(session)
@@ -1554,16 +1549,7 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
   def test_setup_session_network_site_rules_skipped_for_custom_wpr(
     self,
   ) -> None:
-    rel_path: pth.LocalPath = pth.LocalPath(
-      "benchmark/web_power/test_rules.json"
-    )
-    site_with_rules: WebPowerSiteConfig = dataclasses.replace(
-      MockWebPowerStory.SITES["ajnews"],
-      response_transformations_rel_path=rel_path,
-    )
-    self.enterContext(
-      mock.patch.dict(MockWebPowerStory.SITES, {"ajnews": site_with_rules})
-    )
+    self._patch_site_rules()
     self.enterContext(
       mock.patch.object(
         self.platform, "sh_stdout", return_value='{"Metadata": {}}'
@@ -1580,6 +1566,67 @@ class WebPowerBenchmarkSetupSessionTestCase(BaseCrossbenchTestCase):
 
     benchmark.setup_session_network(session)
     self.assertIsNone(network.response_transformations_file)
+
+  def test_setup_session_network_merges_site_rules_and_dismisser(self) -> None:
+    rules_path: pth.LocalPath = self._patch_site_rules()
+    benchmark, network, session = self._create_session(site_key="ajnews")
+
+    self.fs.create_file(
+      rules_path,
+      contents=json.dumps(
+        [{"URL": "https://example.com/", "InjectedScript": "site.js"}]
+      ),
+    )
+    self.fs.create_file(
+      rules_path.parent / "site.js", contents="console.log('site');"
+    )
+
+    metadata: str = (
+      'Dismisser target: button,button,"Accept All",https://example.com/'
+    )
+    with mock.patch.object(self.platform, "sh_stdout", return_value=metadata):
+      benchmark.setup_session_network(session)
+
+    merged_file: pth.LocalPath | None = network.response_transformations_file
+    self.assertIsNotNone(merged_file)
+    assert merged_file is not None
+    self.assertNotEqual(merged_file, rules_path)
+
+    rules: list[dict[str, str]] = json.loads(
+      merged_file.read_text(encoding="utf-8")
+    )
+    self.assertEqual(
+      rules,
+      [
+        {"URL": "https://example.com/", "InjectedScript": "site.js"},
+        {"URLPattern": "https://example.com/", "InjectedScript": mock.ANY},
+      ],
+    )
+
+  def test_setup_session_network_custom_wpr_skips_site_rules_with_dismisser(
+    self,
+  ) -> None:
+    self._patch_site_rules()
+    benchmark, network, session = self._create_session(
+      site_key="ajnews", has_custom_network=True
+    )
+
+    metadata: str = (
+      'Dismisser target: button,button,"Accept All",https://example.com/'
+    )
+    with mock.patch.object(self.platform, "sh_stdout", return_value=metadata):
+      benchmark.setup_session_network(session)
+
+    rules_file: pth.LocalPath | None = network.response_transformations_file
+    self.assertIsNotNone(rules_file)
+    assert rules_file is not None
+    rules: list[dict[str, str]] = json.loads(
+      rules_file.read_text(encoding="utf-8")
+    )
+    self.assertEqual(
+      rules,
+      [{"URLPattern": "https://example.com/", "InjectedScript": mock.ANY}],
+    )
 
 
 if __name__ == "__main__":
