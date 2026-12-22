@@ -3,7 +3,6 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-import dataclasses
 import json
 import os
 import pathlib
@@ -45,19 +44,9 @@ _VITEST_STATUS_MAP: Final[immutabledict[str, result_sink.ResultStatus]] = (
 )
 
 
-@dataclasses.dataclass(frozen=True)
-class WebProject:
-  path: pathlib.Path
-  # Vitest file filters, relative to `path`. Empty runs every test.
-  test_filters: tuple[str, ...] = ()
-
-
-WEB_PROJECTS: Final[tuple[WebProject, ...]] = (
-  WebProject(LOADLINE_WEB_RUNNER_DIR),
-  WebProject(
-    WEB_RUNNER_DIR,
-    test_filters=("tests/unit/", "tests/page/", "tests/engine/"),
-  ),
+WEB_PROJECT_DIRS: Final[tuple[pathlib.Path, ...]] = (
+  LOADLINE_WEB_RUNNER_DIR,
+  WEB_RUNNER_DIR,
 )
 
 
@@ -264,22 +253,17 @@ def _run_vitest(
   npm: pathlib.Path,
   env: dict[str, str],
   luci_context: result_sink.LuciContext | None,
-  test_filters: Sequence[str] = (),
 ) -> None:
   if not (luci_context and luci_context.result_sink):
-    cmd: list[str | pathlib.Path] = [npm, "test"]
-    if test_filters:
-      cmd.extend(["--", *test_filters])
-    _run_cmd(cmd, project_dir, env)
+    _run_cmd([npm, "test"], project_dir, env)
     return
 
   with tempfile.TemporaryDirectory() as tmp_dir:
     report_path = pathlib.Path(tmp_dir) / "vitest-results.json"
-    cmd = [
+    cmd: list[str | pathlib.Path] = [
       npm,
       "test",
       "--",
-      *test_filters,
       "--reporter=default",
       "--reporter=json",
       f"--outputFile.json={report_path}",
@@ -295,15 +279,15 @@ def _run_vitest(
 
 
 def run_web_project_tests(
-  project: WebProject,
+  project_dir: pathlib.Path,
   npm: pathlib.Path,
   npx: pathlib.Path,
   env: dict[str, str],
   luci_context: result_sink.LuciContext | None = None,
 ) -> None:
-  _run_cmd([npm, "ci"], project.path, env)
-  _run_cmd([npx, "tsc", "--noEmit"], project.path, env)
-  _run_vitest(project.path, npm, env, luci_context, project.test_filters)
+  _run_cmd([npm, "ci"], project_dir, env)
+  _run_cmd([npx, "tsc", "--noEmit"], project_dir, env)
+  _run_vitest(project_dir, npm, env, luci_context)
 
 
 def main() -> int:
@@ -324,11 +308,11 @@ def main() -> int:
   # Run every project even if an earlier one fails, so that one CQ run
   # reports the failures of all of them.
   failed_dirs: list[str] = []
-  for project in WEB_PROJECTS:
+  for project_dir in WEB_PROJECT_DIRS:
     try:
-      run_web_project_tests(project, npm, npx, env, luci_context)
+      run_web_project_tests(project_dir, npm, npx, env, luci_context)
     except subprocess.CalledProcessError:
-      failed_dirs.append(project.path.relative_to(REPO_DIR).as_posix())
+      failed_dirs.append(project_dir.relative_to(REPO_DIR).as_posix())
   if failed_dirs:
     failed = ", ".join(failed_dirs)
     print(f"\nWeb tests failed in: {failed}", file=sys.stderr, flush=True)
