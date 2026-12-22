@@ -3,6 +3,9 @@
 # found in the LICENSE file.
 
 import base64
+import contextlib
+import functools
+import io
 import json
 import pathlib
 import subprocess
@@ -17,6 +20,42 @@ from tests.web import runner as web_runner
 
 if TYPE_CHECKING:
   from collections.abc import Sequence
+
+
+def _fake_subprocess_run(
+  failing_dir: pathlib.Path | None,
+  cmd: Sequence[str | pathlib.Path],
+  *,
+  cwd: pathlib.Path,
+  **_kwargs: object,
+) -> subprocess.CompletedProcess[bytes]:
+  if cwd == failing_dir:
+    raise subprocess.CalledProcessError(1, list(cmd))
+  return subprocess.CompletedProcess(list(cmd), 0)
+
+
+def _run_main(
+  projects: tuple[web_runner.WebProject, ...],
+  failing_dir: pathlib.Path | None = None,
+) -> tuple[int, list[tuple[pathlib.Path, list[str | pathlib.Path]]], str]:
+  side_effect = functools.partial(_fake_subprocess_run, failing_dir)
+  stderr = io.StringIO()
+  with (
+    mock.patch.object(web_runner, "WEB_PROJECTS", projects),
+    mock.patch.object(
+      web_runner,
+      "_require_node_executable",
+      side_effect=lambda name, _node_bin_dir: pathlib.Path(name),
+    ),
+    mock.patch.object(result_sink.LuciContext, "from_env", return_value=None),
+    mock.patch.object(subprocess, "run", side_effect=side_effect) as mock_run,
+    contextlib.redirect_stderr(stderr),
+  ):
+    exit_code = web_runner.main()
+  calls: list[tuple[pathlib.Path, list[str | pathlib.Path]]] = [
+    (call.kwargs["cwd"], list(call.args[0])) for call in mock_run.call_args_list
+  ]
+  return exit_code, calls, stderr.getvalue()
 
 
 class WebRunnerTestCase(unittest.TestCase):
@@ -375,6 +414,89 @@ class WebRunnerTestCase(unittest.TestCase):
     uploaded_results = mock_upload.call_args.args[0]
     self.assertEqual(len(uploaded_results), 1)
     self.assertEqual(uploaded_results[0]["status"], "FAIL")
+
+  def test_run_vitest_with_test_filters(self) -> None:
+    npm = pathlib.Path("npm")
+    with mock.patch.object(subprocess, "run") as mock_run:
+      web_runner._run_vitest(
+        web_runner.LOADLINE_WEB_RUNNER_DIR, npm, {}, None, ("tests/unit/",)
+      )
+    mock_run.assert_called_once_with(
+      [npm, "test", "--", "tests/unit/"],
+      cwd=web_runner.LOADLINE_WEB_RUNNER_DIR,
+      env={},
+      check=True,
+    )
+
+  def test_run_vitest_with_test_filters_and_result_sink(self) -> None:
+    luci_ctx = result_sink.LuciContext(
+      {"result_sink": {"address": "127.0.0.1:4321", "auth_token": "tok"}}
+    )
+    npm = pathlib.Path("npm")
+    with mock.patch.object(subprocess, "run") as mock_run:
+      web_runner._run_vitest(
+        web_runner.LOADLINE_WEB_RUNNER_DIR, npm, {}, luci_ctx, ("tests/unit/",)
+      )
+    mock_run.assert_called_once()
+    cmd = mock_run.call_args.args[0]
+    self.assertEqual(cmd[:4], [npm, "test", "--", "tests/unit/"])
+    self.assertEqual(cmd[4:6], ["--reporter=default", "--reporter=json"])
+
+  def test_main_runs_all_web_projects(self) -> None:
+    project_a = web_runner.REPO_DIR / "web" / "project_a"
+    project_b = web_runner.REPO_DIR / "web" / "project_b"
+    projects = (
+      web_runner.WebProject(project_a),
+      web_runner.WebProject(project_b, test_filters=("tests/page/",)),
+    )
+    exit_code, calls, stderr = _run_main(projects)
+    self.assertEqual(exit_code, 0)
+    npm = pathlib.Path("npm")
+    npx = pathlib.Path("npx")
+    self.assertEqual(
+      calls,
+      [
+        (project_a, [npm, "ci"]),
+        (project_a, [npx, "tsc", "--noEmit"]),
+        (project_a, [npm, "test"]),
+        (project_b, [npm, "ci"]),
+        (project_b, [npx, "tsc", "--noEmit"]),
+        (project_b, [npm, "test", "--", "tests/page/"]),
+      ],
+    )
+    self.assertEqual(stderr, "")
+
+  def test_main_runs_remaining_projects_after_failure(self) -> None:
+    project_a = web_runner.REPO_DIR / "web" / "project_a"
+    project_b = web_runner.REPO_DIR / "web" / "project_b"
+    projects = (
+      web_runner.WebProject(project_a),
+      web_runner.WebProject(project_b),
+    )
+    exit_code, calls, stderr = _run_main(projects, failing_dir=project_a)
+    self.assertEqual(exit_code, 1)
+    self.assertEqual(
+      [cwd for cwd, _ in calls],
+      [project_a] + [project_b] * 3,
+    )
+    self.assertIn("web/project_a", stderr)
+    self.assertNotIn("web/project_b", stderr)
+
+  def test_main_reports_all_failed_projects(self) -> None:
+    project_a = web_runner.REPO_DIR / "web" / "project_a"
+    project_b = web_runner.REPO_DIR / "web" / "project_b"
+    projects = (
+      web_runner.WebProject(project_a),
+      web_runner.WebProject(project_b),
+    )
+    with mock.patch.object(
+      web_runner,
+      "run_web_project_tests",
+      side_effect=subprocess.CalledProcessError(1, ["npm"]),
+    ):
+      exit_code, _, stderr = _run_main(projects)
+    self.assertEqual(exit_code, 1)
+    self.assertIn("web/project_a, web/project_b", stderr)
 
 
 if __name__ == "__main__":

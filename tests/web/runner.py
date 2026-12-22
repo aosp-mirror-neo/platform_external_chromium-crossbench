@@ -3,6 +3,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import dataclasses
 import json
 import os
 import pathlib
@@ -40,6 +41,18 @@ _VITEST_STATUS_MAP: Final[immutabledict[str, result_sink.ResultStatus]] = (
       "todo": result_sink.ResultStatus.SKIP,
     }
   )
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class WebProject:
+  path: pathlib.Path
+  # Vitest file filters, relative to `path`. Empty runs every test.
+  test_filters: tuple[str, ...] = ()
+
+
+WEB_PROJECTS: Final[tuple[WebProject, ...]] = (
+  WebProject(LOADLINE_WEB_RUNNER_DIR),
 )
 
 
@@ -246,17 +259,22 @@ def _run_vitest(
   npm: pathlib.Path,
   env: dict[str, str],
   luci_context: result_sink.LuciContext | None,
+  test_filters: Sequence[str] = (),
 ) -> None:
   if not (luci_context and luci_context.result_sink):
-    _run_cmd([npm, "test"], project_dir, env)
+    cmd: list[str | pathlib.Path] = [npm, "test"]
+    if test_filters:
+      cmd.extend(["--", *test_filters])
+    _run_cmd(cmd, project_dir, env)
     return
 
   with tempfile.TemporaryDirectory() as tmp_dir:
     report_path = pathlib.Path(tmp_dir) / "vitest-results.json"
-    cmd: list[str | pathlib.Path] = [
+    cmd = [
       npm,
       "test",
       "--",
+      *test_filters,
       "--reporter=default",
       "--reporter=json",
       f"--outputFile.json={report_path}",
@@ -271,15 +289,16 @@ def _run_vitest(
           result_sink.ResultSinkPlugin.upload_results(results, luci_context)
 
 
-def run_loadline_web_runner_tests(
+def run_web_project_tests(
+  project: WebProject,
   npm: pathlib.Path,
   npx: pathlib.Path,
   env: dict[str, str],
   luci_context: result_sink.LuciContext | None = None,
 ) -> None:
-  _run_cmd([npm, "ci"], LOADLINE_WEB_RUNNER_DIR, env)
-  _run_cmd([npx, "tsc", "--noEmit"], LOADLINE_WEB_RUNNER_DIR, env)
-  _run_vitest(LOADLINE_WEB_RUNNER_DIR, npm, env, luci_context)
+  _run_cmd([npm, "ci"], project.path, env)
+  _run_cmd([npx, "tsc", "--noEmit"], project.path, env)
+  _run_vitest(project.path, npm, env, luci_context, project.test_filters)
 
 
 def main() -> int:
@@ -297,11 +316,17 @@ def main() -> int:
   env.setdefault("CI", "true")
 
   luci_context = result_sink.LuciContext.from_env()
-  try:
-    run_loadline_web_runner_tests(npm, npx, env, luci_context)
-  except subprocess.CalledProcessError:
-    rel_dir = LOADLINE_WEB_RUNNER_DIR.relative_to(REPO_DIR)
-    print(f"\nWeb tests failed in: {rel_dir}", file=sys.stderr, flush=True)
+  # Run every project even if an earlier one fails, so that one CQ run
+  # reports the failures of all of them.
+  failed_dirs: list[str] = []
+  for project in WEB_PROJECTS:
+    try:
+      run_web_project_tests(project, npm, npx, env, luci_context)
+    except subprocess.CalledProcessError:
+      failed_dirs.append(project.path.relative_to(REPO_DIR).as_posix())
+  if failed_dirs:
+    failed = ", ".join(failed_dirs)
+    print(f"\nWeb tests failed in: {failed}", file=sys.stderr, flush=True)
     return 1
   return 0
 
