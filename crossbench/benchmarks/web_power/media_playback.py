@@ -6,13 +6,15 @@ import datetime as dt
 import enum
 import logging
 import time
-from typing import TYPE_CHECKING, ClassVar, Final, override
+from typing import TYPE_CHECKING, ClassVar, Final, assert_never, override
 
 from crossbench.benchmarks.web_power.base import (
+  DEFAULT_VERSION,
   WebPowerBenchmarkBase,
   WebPowerSiteConfig,
   WebPowerStory,
   WebPowerStoryFilter,
+  WebPowerVersion,
   _value_or,
 )
 from crossbench.benchmarks.web_power.media_player_layout import (
@@ -43,8 +45,19 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
   DEFAULT_STATS: ClassVar[bool] = False
   DEFAULT_VOLUME: ClassVar[VolumeMode] = VolumeMode.ON
   DEFAULT_AMBIENT_MODE: ClassVar[AmbientMode] = AmbientMode.OFF
-  DEFAULT_INLINE_RATIO: ClassVar[float] = 0.0
-  ENABLED_INLINE_RATIO: ClassVar[float] = 0.55
+  _FULLSCREEN_INLINE_RATIO: ClassVar[float] = 0.0
+  _PARTIAL_INLINE_RATIO: ClassVar[float] = 0.55
+
+  @classmethod
+  def default_inline_ratio(
+    cls, version: WebPowerVersion = DEFAULT_VERSION
+  ) -> float:
+    match version:
+      case WebPowerVersion.V1_1:
+        return cls._FULLSCREEN_INLINE_RATIO
+      case WebPowerVersion.V2_0:
+        return cls._PARTIAL_INLINE_RATIO
+    assert_never(version)
 
   @classmethod
   @override
@@ -71,6 +84,7 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
     volume: VolumeMode | None = None,
     ambient_mode: AmbientMode | None = None,
     inline_ratio: float | None = None,
+    web_power_version: WebPowerVersion = DEFAULT_VERSION,
   ) -> None:
     self.playback_duration: Final[dt.timedelta] = _value_or(
       duration, self.DEFAULT_DURATION
@@ -84,7 +98,7 @@ class WebPowerMediaPlaybackStory(WebPowerStory):
       ambient_mode, self.DEFAULT_AMBIENT_MODE
     )
     self.inline_ratio: Final[float] = self.parse_inline_ratio(
-      _value_or(inline_ratio, self.DEFAULT_INLINE_RATIO)
+      _value_or(inline_ratio, self.default_inline_ratio(web_power_version))
     )
     self.fullscreen: Final[bool] = self.inline_ratio == 0.0
 
@@ -262,15 +276,15 @@ class WebPowerMediaPlaybackBenchmark(WebPowerBenchmarkBase):
       help="Configure device music stream volume. "
       f"(Default: {story_cls.DEFAULT_VOLUME})",
     )
+    inline_defaults = WebPowerVersion.format_defaults(
+      story_cls.default_inline_ratio
+    )
     parser.add_argument(
       "--inline-ratio",
-      nargs="?",
-      const=story_cls.ENABLED_INLINE_RATIO,
-      default=story_cls.DEFAULT_INLINE_RATIO,
+      default=None,
       type=story_cls.parse_inline_ratio,
       help="Fraction of playback duration to spend inline before switching "
       "to fullscreen (0.0 = always fullscreen, 1.0 = always inline). "
-      f"Defaults to {story_cls.DEFAULT_INLINE_RATIO} when omitted, or "
-      f"{story_cls.ENABLED_INLINE_RATIO} when passed without a value.",
+      f"(Default: {inline_defaults})",
     )
     return parser

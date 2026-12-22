@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING, Final, Sequence, override
 from unittest import mock
 
 from crossbench.benchmarks.web_power import media_playback
-from crossbench.benchmarks.web_power.base import WebPowerSiteConfig
+from crossbench.benchmarks.web_power.base import (
+  WebPowerSiteConfig,
+  WebPowerVersion,
+)
 from crossbench.benchmarks.web_power.media_playback import (
   AmbientMode,
   WebPowerMediaPlaybackBenchmark,
@@ -541,34 +544,41 @@ class WebPowerMediaPlaybackBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
     )
     return self.extract_single_story(kwargs, WebPowerMediaPlaybackStory)
 
-  def test_kwargs_from_cli_inline_ratio_without_value(self) -> None:
-    story = self._story_from_cli("--site=youtube", "--inline-ratio")
-    self.assertEqual(
-      story.inline_ratio, WebPowerMediaPlaybackStory.ENABLED_INLINE_RATIO
-    )
-    self.assertFalse(story.fullscreen)
-
-  def test_kwargs_from_cli_inline_ratio_without_value_before_site(
-    self,
-  ) -> None:
-    story = self._story_from_cli("--inline-ratio", "--site=youtube")
-    self.assertEqual(
-      story.inline_ratio, WebPowerMediaPlaybackStory.ENABLED_INLINE_RATIO
-    )
-
   def test_kwargs_from_cli_inline_ratio_value(self) -> None:
     story = self._story_from_cli("--site=youtube", "--inline-ratio=0.4")
     self.assertEqual(story.inline_ratio, 0.4)
     self.assertFalse(story.fullscreen)
 
   def test_kwargs_from_cli_inline_ratio_0_is_fullscreen(self) -> None:
-    story = self._story_from_cli("--site=youtube", "--inline-ratio=0")
-    self.assertEqual(story.inline_ratio, 0.0)
-    self.assertTrue(story.fullscreen)
+    for version in WebPowerVersion:
+      with self.subTest(version=version.value):
+        story = self._story_from_cli(
+          "--site=youtube",
+          f"--web-power-version={version.value}",
+          "--inline-ratio=0",
+        )
+        self.assertEqual(story.inline_ratio, 0.0)
+        self.assertTrue(story.fullscreen)
 
   def test_kwargs_from_cli_inline_ratio_1_is_inline(self) -> None:
     story = self._story_from_cli("--site=youtube", "--inline-ratio=1")
     self.assertEqual(story.inline_ratio, 1.0)
+    self.assertFalse(story.fullscreen)
+
+  def test_kwargs_from_cli_v1_inline_ratio_default(self) -> None:
+    story = self._story_from_cli("--site=youtube", "--web-power-version=1.1")
+    self.assertEqual(
+      story.inline_ratio,
+      WebPowerMediaPlaybackStory.default_inline_ratio(WebPowerVersion.V1_1),
+    )
+    self.assertTrue(story.fullscreen)
+
+  def test_kwargs_from_cli_v2_inline_ratio_default(self) -> None:
+    story = self._story_from_cli("--site=youtube", "--web-power-version=2")
+    self.assertEqual(
+      story.inline_ratio,
+      WebPowerMediaPlaybackStory.default_inline_ratio(WebPowerVersion.V2_0),
+    )
     self.assertFalse(story.fullscreen)
 
   def test_kwargs_from_cli_ambient_mode(self) -> None:
@@ -602,6 +612,8 @@ class WebPowerMediaPlaybackBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
       self.parse_args("--duration=-1s")
     with self.assertRaisesRegex(argparse.ArgumentError, "--duration"):
       self.parse_args("--duration=0s")
+    with self.assertRaisesRegex(argparse.ArgumentError, "--inline-ratio"):
+      self.parse_args("--inline-ratio")
     with self.assertRaisesRegex(argparse.ArgumentError, "--inline-ratio"):
       self.parse_args("--inline-ratio=-0.1")
     with self.assertRaisesRegex(argparse.ArgumentError, "--inline-ratio"):

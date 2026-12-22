@@ -12,6 +12,7 @@ from crossbench import path as pth
 from crossbench.benchmarks.web_power.base import (
   DEFAULT_VERSION,
   WebPowerStory,
+  WebPowerVersion,
 )
 from crossbench.benchmarks.web_power.consolidated import (
   WebPowerBenchmark,
@@ -334,17 +335,6 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
   def test_kwargs_from_cli_inline_ratio(self) -> None:
     args = self.parse_args(
       "--stories=media-playback-youtube",
-      "--inline-ratio",
-    )
-    kwargs = WebPowerBenchmark.kwargs_from_cli(args)
-    story = self.extract_single_story(kwargs, WebPowerMediaPlaybackStory)
-    self.assertEqual(
-      story.inline_ratio, WebPowerMediaPlaybackStory.ENABLED_INLINE_RATIO
-    )
-    self.assertFalse(story.fullscreen)
-
-    args = self.parse_args(
-      "--stories=media-playback-youtube",
       "--inline-ratio=0.4",
     )
     kwargs = WebPowerBenchmark.kwargs_from_cli(args)
@@ -421,6 +411,21 @@ class WebPowerBenchmarkTestCase(BaseWebPowerBenchmarkTestCase):
     self.assertEqual(stories[3].ambient_mode, AmbientMode.ON)
     self.assertEqual(stories[3].inline_ratio, 1.0)
     self.assertFalse(stories[3].fullscreen)
+
+  def test_kwargs_from_cli_v2_defaults(self) -> None:
+    benchmark = WebPowerBenchmark.from_cli_args(
+      self.parse_args("--web-power-version=2")
+    )
+    self.assertIs(benchmark.web_power_version, WebPowerVersion.V2_0)
+    self.assertEqual(benchmark.version(), (2, 0, 0))
+    self.assertEqual(len(benchmark.stories), 10)
+    for story in benchmark.stories:
+      if isinstance(story, WebPowerMediaPlaybackStory):
+        self.assertEqual(
+          story.inline_ratio,
+          WebPowerMediaPlaybackStory.default_inline_ratio(WebPowerVersion.V2_0),
+        )
+        self.assertFalse(story.fullscreen)
 
 
 class WebPowerConsolidatedCliTestCase(BaseCliTestCase):
