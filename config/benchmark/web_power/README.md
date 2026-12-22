@@ -347,7 +347,7 @@ is not accepted, since `C` changes with score-neutral fixes:
 
 ```bash
 ./cb.py web-power --web-power-version=1.1
-./cb.py web-power --web-power-version=1
+./cb.py web-power --web-power-version=2
 ```
 
 The selected version is shown in the startup banner, logged at the start of the

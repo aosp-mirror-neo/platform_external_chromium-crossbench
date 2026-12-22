@@ -121,6 +121,11 @@ class WebPowerVersionTestCase(unittest.TestCase):
     self.assertIs(
       WebPowerVersion.parse(WebPowerVersion.V1_1), WebPowerVersion.V1_1
     )
+    self.assertIs(WebPowerVersion.parse("2.0"), WebPowerVersion.V2_0)
+    self.assertIs(WebPowerVersion.parse("2"), WebPowerVersion.V2_0)
+    self.assertIs(
+      WebPowerVersion.parse(WebPowerVersion.V2_0), WebPowerVersion.V2_0
+    )
 
   def test_parse_major_version_is_latest(self) -> None:
     for version in WebPowerVersion:
@@ -553,9 +558,10 @@ class WebPowerBenchmarkBaseTestCase(BaseWebPowerBenchmarkTestCase):
     with mock.patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
       with self.assertRaises((SystemExit, SysExitTestException)):
         parser.parse_args(["--benchmark-version"])
-      self.assertIn(
-        f"{DEFAULT_VERSION.version_str} (default)", mock_stdout.getvalue()
-      )
+      output = mock_stdout.getvalue()
+      self.assertIn(f"{DEFAULT_VERSION.version_str} (default)", output)
+      self.assertIn(WebPowerVersion.V2_0.version_str, output)
+      self.assertNotIn(f"{WebPowerVersion.V2_0.version_str} (default)", output)
 
   def test_web_power_version_defaults_to_default_version(self) -> None:
     args = self.parse_args("--site", "cnn")

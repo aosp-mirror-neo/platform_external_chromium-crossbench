@@ -11,6 +11,7 @@ import inspect
 import logging
 from typing import (
   TYPE_CHECKING,
+  Callable,
   ClassVar,
   Final,
   Iterable,
@@ -85,6 +86,7 @@ class WebPowerVersion(config.ConfigEnum):
   """
 
   V1_1 = ("1.1", "The 10-story Web Power 1.1 workloads.")
+  V2_0 = ("2.0", "The 10-story Web Power 2.0 workloads.")
 
   @classmethod
   @override
@@ -106,6 +108,12 @@ class WebPowerVersion(config.ConfigEnum):
       matching, key=lambda version: version.version_parts, default=None
     )
 
+  @classmethod
+  def format_defaults(cls, getter: Callable[[Self], object]) -> str:
+    return ", ".join(
+      f"{getter(version)} on v{version.value}" for version in cls
+    )
+
   @property
   def version_parts(self) -> VersionTriple:
     return _VERSION_PARTS[self]
@@ -119,6 +127,7 @@ class WebPowerVersion(config.ConfigEnum):
 # fixes bump C on every version listed here.
 _VERSION_PARTS: Final[Mapping[WebPowerVersion, VersionTriple]] = {
   WebPowerVersion.V1_1: (1, 1, 21),
+  WebPowerVersion.V2_0: (2, 0, 0),
 }
 
 DEFAULT_VERSION: Final[WebPowerVersion] = WebPowerVersion.V1_1
