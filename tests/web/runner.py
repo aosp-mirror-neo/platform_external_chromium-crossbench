@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 FILE_PATH: Final = pathlib.Path(__file__).resolve()
 REPO_DIR: Final = FILE_PATH.parents[2]
 LOADLINE_WEB_RUNNER_DIR: Final = REPO_DIR / "web" / "loadline_web_runner"
+WEB_RUNNER_DIR: Final = REPO_DIR / "web" / "web_runner"
 NODE_DIR: Final = REPO_DIR / "third_party" / "node"
 
 # Match other standalone tests/**/runner.py scripts: add REPO_DIR to sys.path
@@ -53,6 +54,10 @@ class WebProject:
 
 WEB_PROJECTS: Final[tuple[WebProject, ...]] = (
   WebProject(LOADLINE_WEB_RUNNER_DIR),
+  WebProject(
+    WEB_RUNNER_DIR,
+    test_filters=("tests/page/",),
+  ),
 )
 
 
