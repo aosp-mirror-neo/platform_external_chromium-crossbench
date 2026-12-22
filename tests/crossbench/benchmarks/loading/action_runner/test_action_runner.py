@@ -1470,6 +1470,179 @@ class ActionRunnerInputTestCase(ActionRunnerTestCase):
       second_events[-1], TouchEvent(Point(960, 936), is_down=False)
     )
 
+  def test_scroll_touch_batched_actions(self) -> None:
+    lift_duration = dt.timedelta(milliseconds=100)
+    scroll_down = ScrollAction.create(
+      InputSource.TOUCH,
+      distance=100,
+      duration=dt.timedelta(milliseconds=50),
+      settle_duration=dt.timedelta(milliseconds=150),
+      scroll_mode=ScrollMode.COSINE_EASING,
+    )
+    scroll_up = ScrollAction.create(
+      InputSource.TOUCH,
+      distance=-100,
+      duration=dt.timedelta(milliseconds=50),
+      settle_duration=dt.timedelta(milliseconds=150),
+      scroll_mode=ScrollMode.COSINE_EASING,
+    )
+    # Viewport is queried once across the entire batched sequence.
+    self.browser.expect_js(expected_js=self._NO_ELEMENT_JS_RESULT)
+    self.action_runner.scroll(
+      scroll_down, scroll_up, lift_duration=lift_duration
+    )
+
+    self.inject_events_mock.assert_called_once()
+    device_name, events = self.inject_events_mock.call_args[0]
+    self.assertEqual(device_name, "default_touchscreen")
+    down_end = events.index(TouchEvent(Point(960, 872), is_down=False))
+    self.assertEqual(events[0], TouchEvent(Point(960, 972), is_down=True))
+    self.assertEqual(events[2], TouchEvent(Point(960, 965), is_down=True))
+    self.assertEqual(
+      events[down_end - 1], WaitEvent(duration=dt.timedelta(milliseconds=150))
+    )
+    self.assertEqual(events[down_end + 1], WaitEvent(duration=lift_duration))
+    self.assertEqual(
+      events[down_end + 2], TouchEvent(Point(960, 108), is_down=True)
+    )
+    self.assertEqual(
+      events[-2], WaitEvent(duration=dt.timedelta(milliseconds=150))
+    )
+    self.assertEqual(events[-1], TouchEvent(Point(960, 208), is_down=False))
+
+  def test_scroll_touch_batched_default_lift_duration(self) -> None:
+    scroll_down = ScrollAction.create(
+      InputSource.TOUCH,
+      distance=100,
+      duration=dt.timedelta(milliseconds=50),
+    )
+    scroll_up = ScrollAction.create(
+      InputSource.TOUCH,
+      distance=-100,
+      duration=dt.timedelta(milliseconds=50),
+    )
+    self.browser.expect_js(expected_js=self._NO_ELEMENT_JS_RESULT)
+    self.action_runner.scroll(scroll_down, scroll_up)
+
+    self.inject_events_mock.assert_called_once()
+    _, events = self.inject_events_mock.call_args[0]
+    down_end = events.index(TouchEvent(Point(960, 872), is_down=False))
+    # With the default 0ms lift_duration, no WaitEvent is inserted between
+    # consecutive gestures.
+    self.assertEqual(
+      events[down_end + 1], TouchEvent(Point(960, 108), is_down=True)
+    )
+    self.assertEqual(events[-1], TouchEvent(Point(960, 208), is_down=False))
+
+  def test_scroll_touch_batched_mixed_required_selector_missing(self) -> None:
+    optional_scroll = ScrollAction.create(
+      InputSource.TOUCH, distance=100, selector="div#missing", required=False
+    )
+    required_scroll = ScrollAction.create(
+      InputSource.TOUCH, distance=-100, selector="div#missing", required=True
+    )
+    self.browser.expect_js(expected_js=self._NO_ELEMENT_JS_RESULT)
+    with self.assertRaisesRegex(ElementNotFoundError, "div#missing"):
+      self.action_runner.scroll(optional_scroll, required_scroll)
+    self.inject_events_mock.assert_not_called()
+
+    self.browser.expect_js(expected_js=self._NO_ELEMENT_JS_RESULT)
+    self.action_runner.scroll(optional_scroll, optional_scroll)
+    self.inject_events_mock.assert_not_called()
+
+  def test_scroll_touch_batched_chunked_actions(self) -> None:
+    lift_duration = dt.timedelta(milliseconds=100)
+    scroll_down = ScrollAction.create(
+      InputSource.TOUCH, distance=900, duration=dt.timedelta(milliseconds=100)
+    )
+    scroll_up = ScrollAction.create(
+      InputSource.TOUCH, distance=-900, duration=dt.timedelta(milliseconds=100)
+    )
+    self.browser.expect_js(expected_js=self._NO_ELEMENT_JS_RESULT)
+    self.action_runner.scroll(
+      scroll_down, scroll_up, lift_duration=lift_duration
+    )
+
+    self.inject_events_mock.assert_called_once()
+    _, events = self.inject_events_mock.call_args[0]
+    up_indices = [
+      idx
+      for idx, ev in enumerate(events)
+      if isinstance(ev, TouchEvent) and not ev.is_down
+    ]
+    self.assertEqual(len(up_indices), 4)
+    self.assertEqual(
+      [events[idx] for idx in up_indices],
+      [
+        TouchEvent(Point(960, 108), is_down=False),
+        TouchEvent(Point(960, 936), is_down=False),
+        TouchEvent(Point(960, 972), is_down=False),
+        TouchEvent(Point(960, 144), is_down=False),
+      ],
+    )
+    # Intra-action chunk boundaries and inter-action boundary each get one lift
+    # wait, and the final gesture has no trailing lift wait.
+    self.assertEqual(
+      events[up_indices[0] + 1], WaitEvent(duration=lift_duration)
+    )
+    self.assertEqual(
+      events[up_indices[0] + 2], TouchEvent(Point(960, 972), is_down=True)
+    )
+    self.assertEqual(
+      events[up_indices[1] + 1], WaitEvent(duration=lift_duration)
+    )
+    self.assertEqual(
+      events[up_indices[1] + 2], TouchEvent(Point(960, 108), is_down=True)
+    )
+    self.assertEqual(
+      events[up_indices[2] + 1], WaitEvent(duration=lift_duration)
+    )
+    self.assertEqual(
+      events[up_indices[2] + 2], TouchEvent(Point(960, 108), is_down=True)
+    )
+    self.assertEqual(up_indices[3], len(events) - 1)
+
+  def test_scroll_batched_validation_errors(self) -> None:
+    with self.assertRaisesRegex(ValueError, "at least one ScrollAction"):
+      self.action_runner.scroll()
+    with self.assertRaisesRegex(ValueError, "at least one ScrollAction"):
+      self.action_runner.scroll_touch()
+    with self.assertRaisesRegex(ValueError, "at least one ScrollAction"):
+      self.action_runner.scroll_js()
+    with self.assertRaisesRegex(ValueError, "at least one ScrollAction"):
+      self.action_runner.scroll_driver()
+
+    touch_scroll = ScrollAction.create(InputSource.TOUCH, distance=100)
+    js_scroll = ScrollAction.create(InputSource.JS, distance=100)
+    driver_scroll = ScrollAction.create(InputSource.DRIVER, distance=100)
+    with self.assertRaisesRegex(ValueError, "same input_source"):
+      self.action_runner.scroll(touch_scroll, js_scroll)
+
+    with self.assertRaisesRegex(
+      ValueError, "lift_duration cannot be used with JS"
+    ):
+      self.action_runner.scroll(
+        js_scroll, lift_duration=dt.timedelta(milliseconds=100)
+      )
+    with self.assertRaisesRegex(
+      ValueError, "lift_duration cannot be used with DRIVER"
+    ):
+      self.action_runner.scroll(
+        driver_scroll, lift_duration=dt.timedelta(milliseconds=100)
+      )
+
+    selector_scroll = ScrollAction.create(
+      InputSource.TOUCH, distance=100, selector="div#scrollable"
+    )
+    with self.assertRaisesRegex(ValueError, "share selector and source_device"):
+      self.action_runner.scroll(touch_scroll, selector_scroll)
+
+    device_scroll = ScrollAction.create(
+      InputSource.TOUCH, distance=100, source_device="other_ts"
+    )
+    with self.assertRaisesRegex(ValueError, "share selector and source_device"):
+      self.action_runner.scroll(touch_scroll, device_scroll)
+
   def test_scroll_touch_with_source_device(self) -> None:
     scroll_action = ScrollAction.create(
       InputSource.TOUCH,

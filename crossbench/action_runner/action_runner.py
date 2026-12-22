@@ -3,6 +3,7 @@
 # found in the LICENSE file.
 
 import contextlib
+import dataclasses
 import datetime as dt
 import functools
 import logging
@@ -326,16 +327,37 @@ class ActionRunner:
           continue
         raise e
 
-  def scroll(self, action: i_action.ScrollAction) -> None:
-    input_source = action.input_source
-    if input_source is InputSource.JS:
-      self.scroll_js(action)
-    elif input_source is InputSource.TOUCH:
-      self.scroll_touch(action)
-    elif input_source is InputSource.DRIVER:
-      self.scroll_driver(action)
-    else:
-      raise RuntimeError(f"Unsupported input source: '{input_source}'")
+  def scroll(
+    self,
+    *actions: i_action.ScrollAction,
+    lift_duration: dt.timedelta = dt.timedelta(),
+  ) -> None:
+    """Executes one or more ScrollActions sharing the same `input_source`.
+
+    For `InputSource.TOUCH`, all actions are batched into a single input
+    injection separated by `lift_duration`; see `scroll_touch()` for shared
+    `selector`/`source_device` constraints and `required=True` semantics.
+    """
+    if not actions:
+      raise ValueError("Expected at least one ScrollAction")
+    input_source = actions[0].input_source
+    if any(action.input_source is not input_source for action in actions):
+      raise ValueError("All ScrollActions must use the same input_source")
+    match input_source:
+      case InputSource.JS:
+        if lift_duration:
+          raise ValueError("lift_duration cannot be used with JS scroll source")
+        self.scroll_js(*actions)
+      case InputSource.TOUCH:
+        self.scroll_touch(*actions, lift_duration=lift_duration)
+      case InputSource.DRIVER:
+        if lift_duration:
+          raise ValueError(
+            "lift_duration cannot be used with DRIVER scroll source"
+          )
+        self.scroll_driver(*actions)
+      case _:
+        raise RuntimeError(f"Unsupported input source: '{input_source}'")
 
   def get(self, action: i_action.GetAction) -> None:
     with self.actions(f"Get {action.url}", measure=False) as actions:
@@ -554,7 +576,13 @@ class ActionRunner:
           actions, selector=action.verify, timeout=action.timeout
         )
 
-  def scroll_js(self, action: i_action.ScrollAction) -> None:
+  def scroll_js(self, *actions: i_action.ScrollAction) -> None:
+    if not actions:
+      raise ValueError("Expected at least one ScrollAction")
+    for action in actions:
+      self._scroll_js_single(action)
+
+  def _scroll_js_single(self, action: i_action.ScrollAction) -> None:
     with self.actions("ScrollAction", measure=False) as actions:
       selector: str | None = None
       scroll_into_view: bool | None = None
@@ -593,49 +621,100 @@ class ActionRunner:
       scroll_y = initial_scroll_y + distance
       self._select_element(actions, selector=selector, scroll_to=scroll_y)
 
-  def scroll_touch(self, action: i_action.ScrollAction) -> None:
-    with self.actions("ScrollAction", measure=False) as actions:
-      selector: str | None = None
+  @staticmethod
+  def _touch_scroll_selector_key(
+    selector: SelectorConfig | None,
+  ) -> tuple[str, bool, bool] | None:
+    if selector is None:
+      return None
+    return (selector.selector, selector.scroll_into_view, selector.wait)
+
+  def scroll_touch(
+    self,
+    *actions: i_action.ScrollAction,
+    lift_duration: dt.timedelta = dt.timedelta(),
+  ) -> None:
+    """Executes one or more touch ScrollActions in a single input injection.
+
+    All actions in a batch must share the same `selector` and `source_device`.
+    Target element lookup is performed once upfront before any input events are
+    injected: if *any* action in `actions` has `required=True`, a missing
+    `selector` raises `ElementNotFoundError` for the entire batch; otherwise a
+    missing `selector` causes the entire batch to return without injecting
+    events.
+    """
+    if not actions:
+      raise ValueError("Expected at least one ScrollAction")
+    first_action = actions[0]
+    first_selector = first_action.selector
+    selector_key = self._touch_scroll_selector_key(first_selector)
+    source_device = first_action.source_device
+    assert source_device
+    if any(
+      self._touch_scroll_selector_key(action.selector) != selector_key
+      or action.source_device != source_device
+      for action in actions
+    ):
+      raise ValueError(
+        "Batched touch ScrollActions must share selector and source_device"
+      )
+
+    with self.actions("ScrollAction", measure=False) as actions_ctx:
+      selector_str: str | None = None
       scroll_into_view: bool = False
-      if selector_config := action.selector:
+      batch_selector: SelectorConfig | None = None
+      if first_selector is not None:
+        batch_selector = dataclasses.replace(
+          first_selector, required=any(action.required for action in actions)
+        )
         self._wait_for_selector_impl(
-          actions,
-          selector=selector_config,
-          timeout=action.timeout,
+          actions_ctx,
+          selector=batch_selector,
+          timeout=max(action.timeout for action in actions),
           check_element_rect=True,
         )
-        selector = selector_config.selector
-        scroll_into_view = selector_config.scroll_into_view
+        selector_str = batch_selector.selector
+        scroll_into_view = batch_selector.scroll_into_view
 
       viewport_info = self._get_viewport_info(
-        actions, selector, scroll_into_view
+        actions_ctx, selector_str, scroll_into_view
       )
-      scroll_area = self._get_scroll_area(viewport_info, action)
+      scroll_area = self._get_scroll_area(viewport_info, batch_selector)
       if not scroll_area:
         return
 
-      assert action.source_device
-      total_scroll_distance = viewport_info.css_to_native_distance(
-        action.distance
-      )
-      self._inject_scroll_swipes(
-        scroll_area,
-        total_scroll_distance,
-        action.duration,
-        action.source_device,
-        settle_duration=action.settle_duration,
-        scroll_mode=action.scroll_mode,
-      )
+      polling_rate_hz = self._get_polling_rate_hz(source_device)
+      events: list[InputEvent] = []
+      for action in actions:
+        if events and lift_duration:
+          events.append(WaitEvent(duration=lift_duration))
+        total_scroll_distance = viewport_info.css_to_native_distance(
+          action.distance
+        )
+        events.extend(
+          self._get_scroll_swipe_events(
+            scroll_area,
+            total_scroll_distance,
+            action.duration,
+            polling_rate_hz,
+            settle_duration=action.settle_duration,
+            scroll_mode=action.scroll_mode,
+            lift_duration=lift_duration,
+          )
+        )
 
-  def _inject_scroll_swipes(
+      self.browser_platform.inject_input_events(source_device, events)
+
+  def _get_scroll_swipe_events(
     self,
     scroll_area: DisplayRectangle,
     total_scroll_distance: float,
     total_duration: dt.timedelta,
-    source_device: str,
+    polling_rate_hz: int,
     settle_duration: dt.timedelta = dt.timedelta(),
     scroll_mode: ScrollMode = ScrollMode.LINEAR,
-  ) -> None:
+    lift_duration: dt.timedelta = dt.timedelta(),
+  ) -> list[InputEvent]:
     # get_scrollable_area will apply a non-scrollable border around the
     # rectangle to avoid issues with swiping on the very edge of windows.
     (scrollable_top, scrollable_bottom, max_swipe_distance) = (
@@ -644,10 +723,11 @@ class ActionRunner:
     mid_x = scroll_area.mid_x
     total_distance = abs(total_scroll_distance)
     remaining_distance = total_distance
-    polling_rate_hz = self._get_polling_rate_hz(source_device)
     events: list[InputEvent] = []
 
     while remaining_distance > 0:
+      if events and lift_duration:
+        events.append(WaitEvent(duration=lift_duration))
       current_distance = min(max_swipe_distance, remaining_distance)
       current_duration = (current_distance / total_distance) * total_duration
       y_start, y_end = self._get_scroll_swipe_y_range(
@@ -670,7 +750,7 @@ class ActionRunner:
       )
       remaining_distance -= current_distance
 
-    self.browser_platform.inject_input_events(source_device, events)
+    return events
 
   def _get_scroll_swipe_y_range(
     self,
@@ -684,17 +764,23 @@ class ActionRunner:
     return scrollable_bottom, round(scrollable_bottom - current_distance)
 
   def _get_scroll_area(
-    self, viewport_info: ViewportInfo, action: i_action.ScrollAction
+    self, viewport_info: ViewportInfo, selector: SelectorConfig | None
   ) -> DisplayRectangle | None:
-    if not (selector_config := action.selector):
+    if not selector:
       return viewport_info.browser_viewable
     if element_rect := viewport_info.element_rect:
       return element_rect
-    if action.required:
-      raise ElementNotFoundError(selector_config.selector)
+    if selector.required:
+      raise ElementNotFoundError(selector.selector)
     return None
 
-  def scroll_driver(self, action: i_action.ScrollAction) -> None:
+  def scroll_driver(self, *actions: i_action.ScrollAction) -> None:
+    if not actions:
+      raise ValueError("Expected at least one ScrollAction")
+    for action in actions:
+      self._scroll_driver_single(action)
+
+  def _scroll_driver_single(self, action: i_action.ScrollAction) -> None:
     with self.actions("ScrollAction (Driver)", measure=False) as actions:
       position = self._get_driver_scroll_position(actions, action)
       if not position:

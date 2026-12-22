@@ -1321,12 +1321,22 @@ class AndroidAdbPlatform(
     text_buffer: list[str] = []
     touch_events: list[TouchEvent] = []
     shift_down: bool = False
-    total_wait: dt.timedelta = dt.timedelta()
+    touch_wait: dt.timedelta = dt.timedelta()
+    text_wait: dt.timedelta = dt.timedelta()
     for event in events:
       if isinstance(event, WaitEvent):
-        total_wait += event.duration
+        if touch_events:
+          touch_wait += event.duration
+        elif text_buffer:
+          text_wait += event.duration
+        else:
+          self.sleep(event.duration)
       elif isinstance(event, TouchEvent):
         touch_events.append(event)
+        if not event.is_down:
+          self._legacy_inject_touch_events(touch_events, touch_wait)
+          touch_events.clear()
+          touch_wait = dt.timedelta()
       elif isinstance(event, (MouseButtonEvent, MouseMoveEvent)):
         raise NotImplementedError(
           self._uinput_unsupported_msg(
@@ -1334,15 +1344,15 @@ class AndroidAdbPlatform(
           )
         )
       elif isinstance(event, KeyEvent):
-        shift_down, total_wait = self._legacy_inject_key_event(
-          event, text_buffer, shift_down, total_wait
+        shift_down, text_wait = self._legacy_inject_key_event(
+          event, text_buffer, shift_down, text_wait
         )
       else:
         raise ValueError(f"Unsupported InputEvent type: {type(event)}")
     if touch_events:
-      self._legacy_inject_touch_events(touch_events, total_wait)
+      self._legacy_inject_touch_events(touch_events, touch_wait)
     if text_buffer:
-      self._legacy_type_text("".join(text_buffer), total_wait)
+      self._legacy_type_text("".join(text_buffer), text_wait)
 
   def _legacy_inject_key_event(
     self,

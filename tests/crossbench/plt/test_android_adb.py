@@ -822,6 +822,31 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     with self.patch_getprop():
       self.platform.inject_input_events("default_touchscreen", events)
 
+  def test_inject_input_events_legacy_sdk_touch_multi_gesture_swipes(
+    self,
+  ) -> None:
+    self.expect_sh("input swipe 540 2000 540 800 900")
+    self.expect_sh("input swipe 540 800 540 2000 900")
+    events = (
+      TouchEvent(Point(540, 2000), is_down=True),
+      WaitEvent(dt.timedelta(milliseconds=750)),
+      TouchEvent(Point(540, 800), is_down=True),
+      WaitEvent(dt.timedelta(milliseconds=150)),
+      TouchEvent(Point(540, 800), is_down=False),
+      WaitEvent(dt.timedelta(milliseconds=100)),
+      TouchEvent(Point(540, 800), is_down=True),
+      WaitEvent(dt.timedelta(milliseconds=750)),
+      TouchEvent(Point(540, 2000), is_down=True),
+      WaitEvent(dt.timedelta(milliseconds=150)),
+      TouchEvent(Point(540, 2000), is_down=False),
+    )
+    with (
+      self.patch_getprop(),
+      mock.patch.object(self.platform, "sleep") as mock_sleep,
+    ):
+      self.platform.inject_input_events("default_touchscreen", events)
+    mock_sleep.assert_called_once_with(dt.timedelta(milliseconds=100))
+
   def test_inject_input_events_legacy_sdk_mouse_raises(self) -> None:
     with self.patch_getprop():
       with self.assertRaisesRegex(
