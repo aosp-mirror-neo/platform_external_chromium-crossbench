@@ -48,6 +48,8 @@ if TYPE_CHECKING:
 # per-session cap instead of exhausting the device's quota for the next 24h.
 SALT_SEPARATOR: Final[str] = "__cb_"
 DEFAULT_TRIGGER_STOP_DELAY: Final[dt.timedelta] = dt.timedelta(seconds=2)
+DEFAULT_TRIGGER_DEBOUNCE: Final[dt.timedelta] = dt.timedelta(seconds=1)
+DEFAULT_TRIGGER_ACTIVATION_DELAY: Final[dt.timedelta] = dt.timedelta(0)
 DEFAULT_MAX_TRIGGERS: Final[int] = 5
 DEFAULT_TRIGGER_TIMEOUT: Final[dt.timedelta] = dt.timedelta(hours=24)
 TRACING_BACKGROUND_CATEGORY: Final[str] = "tracing.background"
@@ -72,6 +74,10 @@ class ChromeTriggerConfig(ConfigObject):
       histogram_name fires the trigger.
     stop_delay: Delay after trigger activation before cloning the ring buffer
       (default: 2s).
+    debounce: Per-rule debounce delay mapped to Chrome TriggerRule.delay_ms
+      to collapse rapid-fire histogram bursts into a single clone (default: 1s).
+    activation_delay: Delay after browser startup before installing this rule
+      (TriggerRule.activation_delay_ms; default: 0s).
     max_triggers: Maximum number of snapshots this rule may capture per test
       session (default: 5).
 
@@ -93,6 +99,8 @@ class ChromeTriggerConfig(ConfigObject):
   min_value: int | None = None
   max_value: int | None = None
   stop_delay: dt.timedelta = DEFAULT_TRIGGER_STOP_DELAY
+  debounce: dt.timedelta = DEFAULT_TRIGGER_DEBOUNCE
+  activation_delay: dt.timedelta = DEFAULT_TRIGGER_ACTIVATION_DELAY
   max_triggers: int = DEFAULT_MAX_TRIGGERS
 
   @classmethod
@@ -104,6 +112,8 @@ class ChromeTriggerConfig(ConfigObject):
     min_value: int | None = None,
     max_value: int | None = None,
     stop_delay: dt.timedelta = DEFAULT_TRIGGER_STOP_DELAY,
+    debounce: dt.timedelta = DEFAULT_TRIGGER_DEBOUNCE,
+    activation_delay: dt.timedelta = DEFAULT_TRIGGER_ACTIVATION_DELAY,
     max_triggers: int = DEFAULT_MAX_TRIGGERS,
   ) -> Self:
     return cls(
@@ -112,6 +122,8 @@ class ChromeTriggerConfig(ConfigObject):
       min_value=min_value,
       max_value=max_value,
       stop_delay=stop_delay,
+      debounce=debounce,
+      activation_delay=activation_delay,
       max_triggers=max_triggers,
     )
 
@@ -174,6 +186,24 @@ class ChromeTriggerConfig(ConfigObject):
       help="Delay between trigger activation and cloning the ring buffer.",
     )
     parser.add_argument(
+      "debounce",
+      type=DurationParser.positive_or_zero_duration,
+      default=DEFAULT_TRIGGER_DEBOUNCE,
+      help=(
+        "Per-rule debounce delay mapped to Chrome TriggerRule.delay_ms to "
+        "collapse rapid-fire histogram bursts into a single clone."
+      ),
+    )
+    parser.add_argument(
+      "activation_delay",
+      type=DurationParser.positive_or_zero_duration,
+      default=DEFAULT_TRIGGER_ACTIVATION_DELAY,
+      help=(
+        "Delay after browser startup before this trigger rule activates "
+        "(TriggerRule.activation_delay_ms)."
+      ),
+    )
+    parser.add_argument(
       "max_triggers",
       type=NumberParser.positive_int,
       default=DEFAULT_MAX_TRIGGERS,
@@ -206,6 +236,12 @@ class ChromeTriggerConfig(ConfigObject):
       rule.histogram.min_value = self.min_value
     if self.max_value is not None:
       rule.histogram.max_value = self.max_value
+    if self.debounce > dt.timedelta(0):
+      rule.delay_ms = round(self.debounce.total_seconds() * 1000)
+    if self.activation_delay > dt.timedelta(0):
+      rule.activation_delay_ms = round(
+        self.activation_delay.total_seconds() * 1000
+      )
     return rule
 
   def bounds_summary(self) -> str:

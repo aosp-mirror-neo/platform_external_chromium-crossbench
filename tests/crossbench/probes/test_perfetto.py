@@ -1030,6 +1030,8 @@ class ChromeTriggersConfigTestCase(unittest.TestCase):
     self.assertEqual(rule.min_value, 500000)
     self.assertIsNone(rule.max_value)
     self.assertEqual(rule.stop_delay, dt.timedelta(seconds=2))
+    self.assertEqual(rule.debounce, dt.timedelta(seconds=1))
+    self.assertEqual(rule.activation_delay, dt.timedelta(0))
     self.assertEqual(rule.max_triggers, 3)
     self.assertEqual(
       rule.description(),
@@ -1114,6 +1116,14 @@ class ChromeTriggersConfigTestCase(unittest.TestCase):
           "max_triggers": 0,
         }
       )
+    with self.assertRaises(argparse.ArgumentTypeError):
+      ChromeTriggerConfig.parse_dict(
+        {
+          "name": "neg_debounce",
+          "histogram_name": "Foo.Bar",
+          "debounce": "-1s",
+        }
+      )
 
   def test_perfetto_probe_chrome_triggers_validation(self) -> None:
     with self.assertRaisesRegex(argparse.ArgumentTypeError, "duplicates"):
@@ -1154,6 +1164,8 @@ class ChromeTriggersConfigTestCase(unittest.TestCase):
         histogram_name="EventLatency.TotalLatency",
         min_value=500000,
         stop_delay=dt.timedelta(milliseconds=1500),
+        debounce=dt.timedelta(milliseconds=500),
+        activation_delay=dt.timedelta(seconds=90),
         max_triggers=4,
       ),
       ChromeTriggerConfig(
@@ -1161,6 +1173,7 @@ class ChromeTriggersConfigTestCase(unittest.TestCase):
         histogram_name="Graphics.Smoothness.PercentDroppedFrames4.AllSequences",
         min_value=50,
         max_value=100,
+        debounce=dt.timedelta(0),
       ),
     )
     base_cfg = trace_config_pb2.TraceConfig(duration_ms=10000)
@@ -1206,8 +1219,12 @@ class ChromeTriggersConfigTestCase(unittest.TestCase):
     )
     self.assertEqual(parsed_rules.rules[0].histogram.min_value, 500000)
     self.assertFalse(parsed_rules.rules[0].histogram.HasField("max_value"))
+    self.assertEqual(parsed_rules.rules[0].delay_ms, 500)
+    self.assertEqual(parsed_rules.rules[0].activation_delay_ms, 90000)
     self.assertEqual(parsed_rules.rules[1].histogram.min_value, 50)
     self.assertEqual(parsed_rules.rules[1].histogram.max_value, 100)
+    self.assertFalse(parsed_rules.rules[1].HasField("delay_ms"))
+    self.assertFalse(parsed_rules.rules[1].HasField("activation_delay_ms"))
 
     merged_cfg = apply_triggers_to_trace_config(
       probe.trace_config, probe.chrome_triggers, session_ctx_a1.salt
