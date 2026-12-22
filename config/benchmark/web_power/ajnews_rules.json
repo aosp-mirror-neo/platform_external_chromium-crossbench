@@ -1,0 +1,6 @@
+[
+  {
+    "URL": "https://www.aljazeera.com/",
+    "InjectedScript": "ajnews_video_preview_url_rewriter.js"
+  }
+]

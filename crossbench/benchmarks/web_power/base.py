@@ -172,6 +172,9 @@ class WebPowerStory(Story):
       url="https://aljazeera.com",
       archive=_LEGACY_WPR_RECORDING,
       archive_md5_hash=_LEGACY_WPR_MD5_HASH,
+      response_transformations_rel_path=pth.LocalPath(
+        "benchmark/web_power/ajnews_rules.json"
+      ),
     ),
     "cnn": WebPowerSiteConfig(
       url="https://www.cnn.com",

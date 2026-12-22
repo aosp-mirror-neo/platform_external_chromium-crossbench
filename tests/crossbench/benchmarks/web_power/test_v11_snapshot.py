@@ -31,6 +31,7 @@ import hashlib
 from typing import TYPE_CHECKING, Final, Iterator, Mapping, Sequence, override
 from unittest import mock
 
+from crossbench import path as pth
 from crossbench.action_runner.action.enums import WindowTarget
 from crossbench.benchmarks.web_power import media_playback
 from crossbench.benchmarks.web_power.base import (
@@ -160,6 +161,9 @@ _EXPECTED_V11_SITES: Final[dict[str, WebPowerSiteConfig]] = {
     archive=_LEGACY_ARCHIVE,
     archive_md5_hash=_LEGACY_MD5,
     default_stabilization_time=dt.timedelta(seconds=10),
+    response_transformations_rel_path=pth.LocalPath(
+      "benchmark/web_power/ajnews_rules.json"
+    ),
   ),
   "cnn": WebPowerSiteConfig(
     url="https://www.cnn.com",
