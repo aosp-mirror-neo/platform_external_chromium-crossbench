@@ -1882,14 +1882,41 @@ class AndroidAdbPlatform(
     proto_dump.ParseFromString(meminfo_output)
     meminfos: list[ProcessMeminfo] = []
     for app_process in proto_dump.app_processes:
-      mem_info = app_process.process_memory.total_heap.mem_info
+      process_memory = app_process.process_memory
+      mem_info = process_memory.total_heap.mem_info
+      has_summary = process_memory.HasField("app_summary")
+      summary = process_memory.app_summary
+      has_dalvik = process_memory.HasField("dalvik_heap")
+      dalvik = process_memory.dalvik_heap
+      has_native = process_memory.HasField("native_heap")
+      native = process_memory.native_heap
+      has_objects = app_process.HasField("objects")
+      objects = app_process.objects
+      java_pss = summary.java_heap_pss_kb if has_summary else None
+      native_pss = summary.native_heap_pss_kb if has_summary else None
+      graphics_pss = summary.graphics_pss_kb if has_summary else None
+      dalvik_alloc = dalvik.heap_alloc_kb if has_dalvik else None
+      native_alloc = native.heap_alloc_kb if has_native else None
+      view_count = objects.view_instance_count if has_objects else None
+      view_root = objects.view_root_instance_count if has_objects else None
+      activity_count = objects.activity_instance_count if has_objects else None
+      binder_count = objects.local_binder_object_count if has_objects else None
       meminfos.append(
         ProcessMeminfo(
-          pid=app_process.process_memory.pid,
-          name=app_process.process_memory.process_name,
+          pid=process_memory.pid,
+          name=process_memory.process_name,
           pss_total=mem_info.total_pss_kb,
           rss_total=mem_info.total_rss_kb,
           swap_total=mem_info.dirty_swap_pss_kb or mem_info.dirty_swap_kb,
+          java_heap_pss_kb=java_pss,
+          native_heap_pss_kb=native_pss,
+          graphics_pss_kb=graphics_pss,
+          dalvik_heap_alloc_kb=dalvik_alloc,
+          native_heap_alloc_kb=native_alloc,
+          view_instance_count=view_count,
+          view_root_instance_count=view_root,
+          activity_instance_count=activity_count,
+          local_binder_object_count=binder_count,
         )
       )
     return meminfos

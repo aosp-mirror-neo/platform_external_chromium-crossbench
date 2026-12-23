@@ -16,6 +16,19 @@ class ProcessMeminfo:
   pss_total: int
   rss_total: int
   swap_total: int
+  java_heap_pss_kb: int | None = None
+  native_heap_pss_kb: int | None = None
+  graphics_pss_kb: int | None = None
+  dalvik_heap_alloc_kb: int | None = None
+  native_heap_alloc_kb: int | None = None
+  view_instance_count: int | None = None
+  view_root_instance_count: int | None = None
+  activity_instance_count: int | None = None
+  local_binder_object_count: int | None = None
 
   def to_json(self) -> JsonDict:
-    return dataclasses.asdict(self)
+    return {
+      key: value
+      for key, value in dataclasses.asdict(self).items()
+      if value is not None
+    }

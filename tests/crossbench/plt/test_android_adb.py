@@ -1667,11 +1667,102 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     self.assertSequenceEqual(
       meminfo,
       [
-        ProcessMeminfo(20533, privileged_process, 37794, 186356, 203),
-        ProcessMeminfo(20527, f"{sandbox_prefix}0", 49907, 184636, 245),
-        ProcessMeminfo(20596, f"{sandbox_prefix}1", 30679, 156928, 244),
-        ProcessMeminfo(20438, "com.android.chrome", 200986, 412436, 148),
+        ProcessMeminfo(
+          20533,
+          privileged_process,
+          37794,
+          186356,
+          203,
+          java_heap_pss_kb=1656,
+          native_heap_pss_kb=3468,
+          graphics_pss_kb=0,
+          dalvik_heap_alloc_kb=1821,
+          native_heap_alloc_kb=6721,
+          view_instance_count=0,
+          view_root_instance_count=0,
+          activity_instance_count=0,
+          local_binder_object_count=7,
+        ),
+        ProcessMeminfo(
+          20527,
+          f"{sandbox_prefix}0",
+          49907,
+          184636,
+          245,
+          java_heap_pss_kb=740,
+          native_heap_pss_kb=1516,
+          graphics_pss_kb=0,
+          dalvik_heap_alloc_kb=1740,
+          native_heap_alloc_kb=5503,
+          view_instance_count=0,
+          view_root_instance_count=0,
+          activity_instance_count=0,
+          local_binder_object_count=2,
+        ),
+        ProcessMeminfo(
+          20596,
+          f"{sandbox_prefix}1",
+          30679,
+          156928,
+          244,
+          java_heap_pss_kb=740,
+          native_heap_pss_kb=1532,
+          graphics_pss_kb=0,
+          dalvik_heap_alloc_kb=1740,
+          native_heap_alloc_kb=5502,
+          view_instance_count=0,
+          view_root_instance_count=0,
+          activity_instance_count=0,
+          local_binder_object_count=2,
+        ),
+        ProcessMeminfo(
+          20438,
+          "com.android.chrome",
+          200986,
+          412436,
+          148,
+          java_heap_pss_kb=17780,
+          native_heap_pss_kb=25596,
+          graphics_pss_kb=0,
+          dalvik_heap_alloc_kb=16084,
+          native_heap_alloc_kb=26383,
+          view_instance_count=346,
+          view_root_instance_count=1,
+          activity_instance_count=1,
+          local_binder_object_count=157,
+        ),
       ],
+    )
+
+  def test_process_meminfo_missing_optional_fields(self) -> None:
+    proto_dump = activitymanagerservice_pb2.MemInfoDumpProto()
+    app_proc = proto_dump.app_processes.add()
+    app_proc.process_memory.pid = 42
+    app_proc.process_memory.process_name = "com.android.chrome"
+    app_proc.process_memory.total_heap.mem_info.total_pss_kb = 100
+    app_proc.process_memory.total_heap.mem_info.total_rss_kb = 200
+    app_proc.process_memory.total_heap.mem_info.dirty_swap_pss_kb = 30
+    self.expect_sh(
+      "dumpsys -T 10000 meminfo --proto --package com.android.chrome",
+      result=proto_dump.SerializeToString(),
+    )
+    meminfo = self.platform.process_meminfo("com.android.chrome")
+    self.assertSequenceEqual(
+      meminfo,
+      [ProcessMeminfo(42, "com.android.chrome", 100, 200, 30)],
+    )
+
+  def test_process_meminfo_to_json_omits_unset_fields(self) -> None:
+    minimal = ProcessMeminfo(1, "com.android.chrome", 10, 20, 30)
+    self.assertDictEqual(
+      minimal.to_json(),
+      {
+        "pid": 1,
+        "name": "com.android.chrome",
+        "pss_total": 10,
+        "rss_total": 20,
+        "swap_total": 30,
+      },
     )
 
   def test_process_meminfo_timeout(self):
