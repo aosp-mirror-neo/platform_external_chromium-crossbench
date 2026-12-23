@@ -8,7 +8,7 @@ import functools
 import logging
 import os
 import shutil
-from typing import TYPE_CHECKING, Iterable, Sequence, override
+from typing import TYPE_CHECKING, Final, Iterable, Sequence, override
 
 if TYPE_CHECKING:
   from crossbench.action_runner.input_events import InputEvent
@@ -22,6 +22,7 @@ import psutil
 
 from crossbench import path as pth
 from crossbench.helper.size import Size
+from crossbench.helper.wait import WaitRange
 from crossbench.plt.base import Platform
 from crossbench.plt.bin import WIN_BINARY_SUFFIXES, Binaries
 from crossbench.plt.process_meminfo import ProcessMeminfo
@@ -44,6 +45,20 @@ class WinVersion(PlatformVersion):
 
 
 class WinPlatform(Platform):
+  # Transient Windows error codes when a recently exited subprocess (e.g.
+  # Chrome's on_device_model utility process releasing mmap'd model files) is
+  # still closing file handles during teardown:
+  #   5   = ERROR_ACCESS_DENIED (delete-pending / handle still closing)
+  #   32  = ERROR_SHARING_VIOLATION (file in use by another process)
+  #   145 = ERROR_DIR_NOT_EMPTY (delete-pending child file)
+  _TRANSIENT_RM_WINERRORS: Final[frozenset[int]] = frozenset({5, 32, 145})
+  _RM_RETRY_WAIT_RANGE: Final[WaitRange] = WaitRange(
+    min=0.1,
+    max=4.0,
+    factor=2.0,
+    max_iterations=7,
+  )
+
   # TODO: support remote platforms
   SEARCH_PATHS = (
     pth.LocalPath("."),
@@ -253,6 +268,29 @@ class WinPlatform(Platform):
     except Exception as e:  # noqa: BLE001
       logging.debug("Failed to extract binary tool version: %s", e)
     raise ValueError(f"Could not extract version for {app_or_bin}")
+
+  @override
+  def rm(
+    self, path: pth.AnyPathLike, dir: bool = False, missing_ok: bool = False
+  ) -> None:
+    """Remove a file or directory, retrying transient Windows lock errors."""
+    for _, delay in self._RM_RETRY_WAIT_RANGE:
+      try:
+        super().rm(path, dir=dir, missing_ok=missing_ok)
+        return
+      except OSError as err:
+        winerror = getattr(err, "winerror", None)
+        if winerror not in self._TRANSIENT_RM_WINERRORS:
+          raise
+        logging.debug(
+          "Retrying rm(%s) after WinError %s (sleeping %.1fs): %s",
+          path,
+          winerror,
+          delay.total_seconds(),
+          err,
+        )
+        self.sleep(delay)
+    super().rm(path, dir=dir, missing_ok=missing_ok)
 
   @override
   def copy_dir(

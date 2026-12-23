@@ -349,6 +349,75 @@ class WinMockPlatformTestCase(
       },
     )
 
+  def test_rm_retries_transient_winerrors(self) -> None:
+    class _WinPermissionError(PermissionError):
+      def __init__(self, winerror: int) -> None:
+        super().__init__(f"[WinError {winerror}] in use")
+        self.winerror = winerror
+
+    class _WinOSError(OSError):
+      def __init__(self, winerror: int) -> None:
+        super().__init__(f"[WinError {winerror}] dir not empty")
+        self.winerror = winerror
+
+    target = self.path("C:/tmp/chrome_cache")
+    self.fs.create_file(target / "model.litertlm", st_size=10)
+
+    attempts = 0
+
+    def flaky_rmtree(p: str) -> None:
+      nonlocal attempts
+      attempts += 1
+      if attempts == 1:
+        raise _WinPermissionError(32)
+      if attempts == 2:
+        raise _WinPermissionError(5)
+      if attempts == 3:
+        raise _WinOSError(145)
+      self.fs.remove_object(p)
+
+    with mock.patch("shutil.rmtree", side_effect=flaky_rmtree):
+      self.platform.rm(target, dir=True, missing_ok=True)
+
+    self.assertEqual(attempts, 4)
+    self.assertEqual(
+      self.platform.sleeps,
+      [
+        dt.timedelta(seconds=0.1),
+        dt.timedelta(seconds=0.2),
+        dt.timedelta(seconds=0.4),
+      ],
+    )
+    self.assertFalse(self.platform.exists(target))
+
+  def test_rm_raises_after_exhausting_retries(self) -> None:
+    class _WinPermissionError(PermissionError):
+      def __init__(self, winerror: int) -> None:
+        super().__init__(f"[WinError {winerror}] in use")
+        self.winerror = winerror
+
+    target = self.path("C:/tmp/chrome_cache")
+    self.fs.create_file(target / "model.litertlm", st_size=10)
+
+    with mock.patch("shutil.rmtree", side_effect=_WinPermissionError(32)):
+      with self.assertRaises(PermissionError):
+        self.platform.rm(target, dir=True, missing_ok=True)
+
+    self.assertEqual(
+      self.platform.sleeps,
+      [step.sleep_for for step in WinPlatform._RM_RETRY_WAIT_RANGE],
+    )
+
+  def test_rm_does_not_retry_non_transient_errors(self) -> None:
+    target = self.path("C:/tmp/chrome_cache")
+    self.fs.create_file(target / "model.litertlm", st_size=10)
+
+    with mock.patch("shutil.rmtree", side_effect=PermissionError("denied")):
+      with self.assertRaises(PermissionError):
+        self.platform.rm(target, dir=True, missing_ok=True)
+
+    self.assertEqual(self.platform.sleeps, [])
+
 
 class WinPlatformClipboardTestCase(PlatformClipboardTestCase):
   __test__ = True
