@@ -10,6 +10,7 @@
  */
 
 import {cliGsArchives, requiredArchives, usesLiveNetwork} from './archive_selection';
+import {defaultWebPowerVersion, isSelectableWebPowerVersion, resolveWebPowerVersion, WEB_POWER_BENCHMARK, WEB_POWER_VERSION_FLAG} from './benchmark_groups';
 import {ALLOW_BROWSER_VERSION_DOWNLOAD, browserArgRequiresGcsDownload, buildBrowserSpec, DEFAULT_BROWSER, parseBrowserSpec, supportsVersionDownload} from './browser_spec';
 import {type BenchmarkArchiveRef, type BenchmarkDescriptor} from './catalog';
 import {type ConfigStorage, loadSavedConfig, saveConfig, type SavedRunnerConfig} from './config_store';
@@ -83,6 +84,26 @@ function storyFlagOf(bench: BenchmarkDescriptor): string|undefined {
 
 function hasFlag(bench: BenchmarkDescriptor, name: string): boolean {
   return bench.flags.some((flag) => flag.primaryFlag === name);
+}
+
+/**
+ * Drops a saved `--web-power-version` when the catalog declares choices and the
+ * value was retired, malformed, or now resolves to the catalog default.
+ */
+function shouldKeepSavedFlag(
+    bench: BenchmarkDescriptor|null, flag: string,
+    value: FlagControlValue): boolean {
+  if (flag !== WEB_POWER_VERSION_FLAG || bench?.name !== WEB_POWER_BENCHMARK) {
+    return true;
+  }
+  const desc = bench.flags.find((f) => f.primaryFlag === flag);
+  if (!desc?.choices || desc.choices.length === 0) {
+    return true;
+  }
+  if (!isSelectableWebPowerVersion(bench, value) || typeof value !== 'string') {
+    return false;
+  }
+  return resolveWebPowerVersion(bench, value) !== defaultWebPowerVersion(bench);
 }
 
 /** The flags a benchmark starts with, before the user changes anything. */
@@ -172,11 +193,45 @@ export class RunConfigModel {
     this.commit({benchmarkChanged: true});
   }
 
-  /** Switches to a benchmark, with the flags remembered for it. */
-  selectBenchmark(benchmarkName: string): void {
+  /**
+   * Switches to a benchmark, with the flags remembered for it, optionally
+   * updating individual flags in the same commit.
+   */
+  selectBenchmark(
+      benchmarkName: string,
+      flagOverrides?: Readonly<Record<string, FlagControlValue|undefined>>):
+      void {
     this.state = this.stateForBenchmark(
         benchmarkName, this.state.browser || 'cdp:chrome');
+    if (flagOverrides) {
+      for (const [flag, value] of Object.entries(flagOverrides)) {
+        this.storeFlagValue(flag, value);
+      }
+    }
     this.commit({benchmarkChanged: true});
+  }
+
+  /**
+   * Returns the active value of `primaryFlag` when `benchmarkName` is selected,
+   * or the last remembered value for it otherwise.
+   */
+  getFlagValueForBenchmark(benchmarkName: string, primaryFlag: string):
+      FlagControlValue|undefined {
+    if (this.getActiveBenchmark()?.name === benchmarkName) {
+      return this.state.flagValues[primaryFlag];
+    }
+    if (!Object.hasOwn(this.savedConfig.benchmarks, benchmarkName)) {
+      return undefined;
+    }
+    const value =
+        this.savedConfig.benchmarks[benchmarkName].flagValues[primaryFlag];
+    if (value === undefined) {
+      return undefined;
+    }
+    return shouldKeepSavedFlag(
+               this.findBenchmark(benchmarkName), primaryFlag, value) ?
+        value :
+        undefined;
   }
 
   // The command line.
@@ -424,7 +479,8 @@ export class RunConfigModel {
     const knownFlags = new Set(bench.flags.map((flag) => flag.primaryFlag));
     const flagValues: FlagValues = {};
     for (const [flag, value] of Object.entries(saved.flagValues)) {
-      if (knownFlags.size === 0 || knownFlags.has(flag)) {
+      if ((knownFlags.size === 0 || knownFlags.has(flag)) &&
+          shouldKeepSavedFlag(bench, flag, value)) {
         flagValues[flag] = value;
       }
     }

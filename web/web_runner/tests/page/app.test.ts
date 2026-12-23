@@ -14,7 +14,7 @@ import * as gcsClient from '../../src/cloud/gcs_client';
 import * as gisAuth from '../../src/cloud/gis_auth';
 import {DeviceLockRegistry} from '../../src/device/device_locks';
 import {type CliCatalog} from '../../src/model/catalog';
-import {createFakeWebAdb, FakeEngineWorker, type FakeWebAdb, loadIndexHtmlBody, makeBenchmarkDescriptor, settle} from '../support/app_harness';
+import {createFakeWebAdb, FakeEngineWorker, type FakeWebAdb, loadIndexHtmlBody, makeBenchmarkDescriptor, makeFlag, settle} from '../support/app_harness';
 
 const RECORDING_URL =
     'gs://chrome-partner-loadline/archive_phone_20260331.wprgo';
@@ -816,5 +816,96 @@ describe('Web Runner page', () => {
        await settle(10);
        expect(worker.benchmarkRuns.length).toBe(1);
        expect(byId('run-progress-status').textContent).toBe('Completed');
+     });
+
+  it('lets a Basic-mode user run Web Power 2.0 from the tab switcher without ' +
+         'showing an Advanced override',
+     async () => {
+       const wpCatalog: CliCatalog = {
+         version: 'test',
+         benchmarks: [
+           makeBenchmarkDescriptor('loadline2-phone'),
+           makeBenchmarkDescriptor('web-power', {
+             flags: [
+               makeFlag('--env-validation', {defaultValue: 'prompt'}),
+               makeFlag('--web-power-version', {
+                 group: 'Benchmark',
+                 kind: 'choice',
+                 choices: ['1.1', '2.0'],
+                 defaultValue: '1.1',
+               }),
+             ],
+           }),
+         ],
+       };
+       worker = new FakeEngineWorker(wpCatalog);
+       worker.summary = {
+         runDir: '/results/wp2',
+         tables: [{
+           title: 'Power',
+           filename: 'power.csv',
+           csvText: 'Metric,chrome\nodpm_total_mw,100\n',
+         }],
+         stories: [],
+       };
+       vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+         if (String(url).includes('cli_catalog.json')) {
+           return new Response(JSON.stringify(wpCatalog), {status: 200});
+         }
+         return new Response('', {status: 404});
+       }));
+
+       await startApp();
+       const tabs = byId('benchmark-suite-tabs');
+       tabs.querySelector<HTMLElement>(
+               '[data-suite-menu="web-power"]')!.click();
+       tabs.querySelector<HTMLElement>(
+               '[data-benchmark="web-power-2.0"]')!.click();
+       await settle();
+
+       expect(isShown('advanced-override-count')).toBe(false);
+       expect(
+           tabs.querySelector(
+                   '[data-group-id="web-power"] .suite-split-sub')!.textContent)
+           .toBe('2.0');
+
+       await connectDevice();
+       pressRun();
+       await settle(10);
+
+       expect(worker.benchmarkRuns).toEqual([[
+         'web-power',
+         '--browser',
+         'cdp:chrome',
+         '--env-validation=warn',
+         '--web-power-version=2.0',
+       ]]);
+       expect(byId('results-card')
+                  .querySelector('.result-batch-title')!.textContent)
+           .toContain('web-power-2.0');
+
+       // Switching back to the default 1.1 omits --web-power-version from the
+       // CLI args while still labeling the result batch web-power-1.1.
+       tabs.querySelector<HTMLElement>(
+               '[data-suite-menu="web-power"]')!.click();
+       tabs.querySelector<HTMLElement>(
+               '[data-benchmark="web-power-1.1"]')!.click();
+       await settle();
+       worker.summary = {
+         ...worker.summary,
+         runDir: '/results/wp1',
+       };
+       pressRun();
+       await settle(10);
+
+       expect(worker.benchmarkRuns[1]).toEqual([
+         'web-power',
+         '--browser',
+         'cdp:chrome',
+         '--env-validation=warn',
+       ]);
+       expect(byId('results-card')
+                  .querySelector('.result-batch-title')!.textContent)
+           .toContain('web-power-1.1');
      });
 });

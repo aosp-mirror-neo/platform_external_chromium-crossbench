@@ -7,7 +7,7 @@
  * the suite's variants, and the description of the active suite.
  */
 
-import {type BenchmarkGroup, defaultSuiteVariant, groupBenchmarks, listedVariants, suiteForBenchmark, variantSubLabel} from '../model/benchmark_groups';
+import {allVariantLabelsInOrder, type BenchmarkGroup, defaultSuiteVariant, defaultWebPowerVersion, formatBenchmarkVariantName, groupBenchmarks, resolveWebPowerVersion, suiteForBenchmark, type SuiteVariantOption, suiteVariantOptions, variantSubLabel, WEB_POWER_BENCHMARK, WEB_POWER_VERSION_FLAG} from '../model/benchmark_groups';
 import {type BenchmarkDescriptor} from '../model/catalog';
 import {type RunConfigModel} from '../model/run_config';
 
@@ -48,6 +48,18 @@ function saveShowUnvetted(show: boolean, storage: ToggleStorage|null): void {
   }
 }
 
+/**
+ * Index of `bench` (at `version`) in `order`, falling back to `bench`'s default
+ * variant label when `version` is unrecognized (e.g. typed into the CLI).
+ */
+function variantOrderIndex(
+    order: readonly string[], bench: BenchmarkDescriptor|null|undefined,
+    version: string|undefined): number {
+  const exact = order.indexOf(formatBenchmarkVariantName(bench, version));
+  return exact !== -1 ? exact :
+                        order.indexOf(formatBenchmarkVariantName(bench));
+}
+
 export class BenchmarkPickerView {
   private readonly tabs: HTMLDivElement;
   private readonly description: HTMLParagraphElement;
@@ -62,6 +74,8 @@ export class BenchmarkPickerView {
   private readonly lastVariantBySuite = new Map<string, string>();
   // The benchmark that was last active outside the catch-all suite.
   private lastVettedBenchmark = '';
+  // The --web-power-version value reflected in the last rendered Web Power tab.
+  private lastWebPowerVersion: string|undefined = undefined;
   private stopWatchingOutside: (() => void)|null = null;
 
   constructor(
@@ -81,17 +95,27 @@ export class BenchmarkPickerView {
       });
     }
     this.model.subscribe((change) => {
-      if (change.benchmarkChanged) {
+      if (change.benchmarkChanged ||
+          this.currentWebPowerVersion() !== this.lastWebPowerVersion) {
         this.render();
       }
     });
     this.render();
   }
 
+  private currentWebPowerVersion(): string|undefined {
+    const value = this.model.getFlagValueForBenchmark(
+        WEB_POWER_BENCHMARK, WEB_POWER_VERSION_FLAG);
+    return typeof value === 'string' ? value : undefined;
+  }
+
   private render(): void {
     this.syncOutsideListeners();
+    this.lastWebPowerVersion = this.currentWebPowerVersion();
     const activeBench = this.model.getActiveBenchmark();
     const activeName = activeBench?.name ?? this.model.getState().benchmarkName;
+    const activeVersion = resolveWebPowerVersion(
+        activeBench ?? undefined, this.lastWebPowerVersion);
     const activeSuite = suiteForBenchmark(activeBench);
     if (activeBench) {
       this.lastVariantBySuite.set(activeSuite.id, activeBench.name);
@@ -110,7 +134,8 @@ export class BenchmarkPickerView {
         (group) => group.id !== CATCH_ALL_SUITE_ID || this.showUnvetted ||
             activeSuite.id === CATCH_ALL_SUITE_ID);
     this.tabs.replaceChildren(...shownGroups.map(
-        (group) => this.buildSuiteItem(group, activeSuite.id, activeName)));
+        (group) => this.buildSuiteItem(
+            group, activeSuite.id, activeName, activeVersion)));
   }
 
   private syncUnvettedButtons(): void {
@@ -122,18 +147,27 @@ export class BenchmarkPickerView {
   }
 
   /**
-   * Selects `benchmarkName` and slides its contents in: from the right if
-   * it comes after the active benchmark in the order of the tabs and of
-   * the variants in their popovers, and from the left if it comes before.
+   * Selects `benchmarkName` (and optionally a `--web-power-version` choice)
+   * and slides its contents in: from the right if it comes after the active
+   * variant in the order of the tabs and of their popovers, and from the left
+   * if it comes before.
    */
-  private select(benchmarkName: string): void {
-    const order = groupBenchmarks(this.model.getBenchmarks())
-                      .flatMap((group) => group.benchmarks)
-                      .map((bench) => bench.name);
-    const from = order.indexOf(this.model.getActiveBenchmark()?.name ?? '');
-    const isBack = from !== -1 && order.indexOf(benchmarkName) < from;
+  private select(benchmarkName: string, version?: string): void {
+    const benchmarks = this.model.getBenchmarks();
+    const order = allVariantLabelsInOrder(benchmarks);
+    const currentVersion = this.currentWebPowerVersion();
+    const fromBench = this.model.getActiveBenchmark();
+    const targetBench =
+        benchmarks.find((bench) => bench.name === benchmarkName);
+    const from = variantOrderIndex(order, fromBench, currentVersion);
+    const to = variantOrderIndex(order, targetBench, version ?? currentVersion);
+    const isBack = from !== -1 && to !== -1 && to < from;
+    const flagOverrides = version === undefined ? undefined : {
+      [WEB_POWER_VERSION_FLAG]:
+          version === defaultWebPowerVersion(targetBench) ? undefined : version,
+    };
     slideContents(isBack ? 'back' : 'forward', () => {
-      this.model.selectBenchmark(benchmarkName);
+      this.model.selectBenchmark(benchmarkName, flagOverrides);
     });
   }
 
@@ -254,16 +288,24 @@ export class BenchmarkPickerView {
   }
 
   private buildSuiteItem(
-      group: BenchmarkGroup, activeSuiteId: string,
-      activeName: string): HTMLElement {
+      group: BenchmarkGroup, activeSuiteId: string, activeName: string,
+      activeVersion: string): HTMLElement {
     const isSuiteActive = group.id === activeSuiteId;
     const remembered =
         isSuiteActive ? activeName : this.lastVariantBySuite.get(group.id);
-    const listed = listedVariants(group, remembered ?? '');
+    const options = suiteVariantOptions(group, remembered ?? '');
     const targetVariant = defaultSuiteVariant(group, remembered);
-    const subLabel =
-        targetVariant ? variantSubLabel(group.id, targetVariant) : '';
-    const hasMenu = group.id === 'other' || listed.length > 1;
+    const targetBench = targetVariant ?
+        group.benchmarks.find((b) => b.name === targetVariant) :
+        undefined;
+    const subLabel = targetVariant ?
+        variantSubLabel(
+            group.id, targetVariant, targetBench, this.lastWebPowerVersion) :
+        '';
+    const title = targetBench ?
+        formatBenchmarkVariantName(targetBench, this.lastWebPowerVersion) :
+        (targetVariant ?? undefined);
+    const hasMenu = group.id === 'other' || options.length > 1;
     const isMenuOpen = hasMenu && this.openMenuSuiteId === group.id;
 
     const mainBtn = el(
@@ -272,7 +314,7 @@ export class BenchmarkPickerView {
           type: 'button',
           className: 'suite-split-main',
           // The tabs are of one width, so a long badge may be cut short.
-          title: targetVariant ?? undefined,
+          title,
           dataset: {suiteSelect: group.id},
           attrs: {'aria-pressed': String(isSuiteActive)},
           onClick: () => {
@@ -295,7 +337,8 @@ export class BenchmarkPickerView {
         {className: 'suite-split-wrap', dataset: {groupId: group.id}},
         el('div', {className: btnClasses}, mainBtn,
            hasMenu ? this.buildCaret(group, isMenuOpen) : null),
-        isMenuOpen ? this.buildVariantMenu(listed, activeName) : null,
+        isMenuOpen ? this.buildVariantMenu(options, activeName, activeVersion) :
+                     null,
     );
   }
 
@@ -318,28 +361,33 @@ export class BenchmarkPickerView {
     });
   }
 
-  private buildVariantMenu(listed: BenchmarkDescriptor[], activeName: string):
-      HTMLElement {
-    const items = listed.map((bench) => {
-      const isSelected = bench.name === activeName;
-      const hasSummary = bench.summary && bench.summary !== bench.name;
+  private buildVariantMenu(
+      options: SuiteVariantOption[], activeName: string,
+      activeVersion: string): HTMLElement {
+    const items = options.map((option) => {
+      const isSelected = option.benchmarkName === activeName &&
+          (option.version === undefined || option.version === activeVersion);
       return el(
           'button',
           {
             type: 'button',
             className: 'suite-menu-item' + (isSelected ? ' selected' : ''),
-            dataset: {benchmark: bench.name},
-            title: hasSummary ? bench.summary : undefined,
+            dataset: {benchmark: option.label},
+            title: option.title,
             attrs: {
               role: 'menuitemradio',
               'aria-checked': String(isSelected),
             },
             onClick: () => {
+              if (isSelected) {
+                this.closeMenu();
+                return;
+              }
               this.openMenuSuiteId = '';
-              this.select(bench.name);
+              this.select(option.benchmarkName, option.version);
             },
           },
-          el('span', {text: bench.name}),
+          el('span', {text: option.label}),
           isSelected ? el('span', {text: '✓', attrs: {'aria-hidden': 'true'}}) :
                        null,
       );

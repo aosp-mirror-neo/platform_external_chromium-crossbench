@@ -9,6 +9,7 @@
  * names them.
  */
 
+import {hasWebPowerVersionChoices, isSelectableWebPowerVersion, WEB_POWER_VERSION_FLAG} from '../model/benchmark_groups';
 import {type RunConfigModel} from '../model/run_config';
 
 import {requireElement, setVisible} from './dom';
@@ -36,10 +37,21 @@ export class OverrideCountView {
 
   /** What differs from the active benchmark's defaults, by name. */
   private overrides(): string[] {
-    if (!this.model.getActiveBenchmark()) {
+    const bench = this.model.getActiveBenchmark();
+    if (!bench) {
       return [];
     }
     const modified = this.model.getModifiedFlags();
+    // When Web Power exposes multiple versions in the suite picker (visible in
+    // Basic mode), picking a selectable version is not a hidden Advanced
+    // override. Unrecognized values (e.g. typed via CLI) still count.
+    if (hasWebPowerVersionChoices(bench)) {
+      const version = this.model.getState().flagValues[WEB_POWER_VERSION_FLAG];
+      if (version === undefined ||
+          isSelectableWebPowerVersion(bench, version)) {
+        modified.delete(WEB_POWER_VERSION_FLAG);
+      }
+    }
     const names = [...modified, ...this.model.getState().extraTokens];
     // An emptied story selection is an override with no flag of its own.
     if (this.model.getStoryChoice()?.cleared && !modified.has(STORIES_FLAG)) {

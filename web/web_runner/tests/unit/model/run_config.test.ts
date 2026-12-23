@@ -667,3 +667,170 @@ describe('RunConfigModel stories', () => {
     expect(storiesFlag(model)).toBeUndefined();
   });
 });
+
+describe('RunConfigModel Web Power version flags', () => {
+  it('applies flag overrides atomically in selectBenchmark and reads active ' +
+         'or remembered flags via getFlagValueForBenchmark',
+     () => {
+       const wp = makeBenchmarkDescriptor('web-power', {
+         flags: [makeFlag('--web-power-version', {
+           kind: 'choice',
+           choices: ['1.1', '1.2', '2.0', '2.1'],
+           defaultValue: '1.1',
+         })],
+       });
+       const model = new RunConfigModel(null);
+       model.setCatalog([makeBenchmark('loadline2-phone'), wp]);
+
+       const changes: RunConfigChange[] = [];
+       model.subscribe((change) => changes.push(change));
+       model.selectBenchmark('web-power', {'--web-power-version': '2.1'});
+       expect(changes).toEqual([{benchmarkChanged: true}]);
+       expect(
+           model.getFlagValueForBenchmark('web-power', '--web-power-version'))
+           .toBe('2.1');
+       expect(model.getFlagValueForBenchmark('web-power', '--missing'))
+           .toBeUndefined();
+
+       // Switching away preserves the remembered value for lookup.
+       model.selectBenchmark('loadline2-phone');
+       expect(
+           model.getFlagValueForBenchmark('web-power', '--web-power-version'))
+           .toBe('2.1');
+
+       // Passing undefined clears the flag in one commit.
+       changes.length = 0;
+       model.selectBenchmark('web-power', {'--web-power-version': undefined});
+       expect(changes).toEqual([{benchmarkChanged: true}]);
+       expect(
+           model.getFlagValueForBenchmark('web-power', '--web-power-version'))
+           .toBeUndefined();
+     });
+
+  it('prunes saved --web-power-version when retired, malformed, or newly ' +
+         'default, while leaving flagless catalogs untouched',
+     () => {
+       const storage = new FakeStorage();
+       storage.setItem(CONFIG_STORAGE_KEY, JSON.stringify({
+         lastBenchmark: 'loadline2-phone',
+         browser: 'cdp:chrome',
+         benchmarks: {
+           'web-power': {
+             flagValues:
+                 {'--env-validation': 'warn', '--web-power-version': '2.0'},
+             extraTokens: [],
+           },
+         },
+       }));
+
+       // Retired 2.0 is dropped for both inactive lookup and restore.
+       const retiredCatalog = [
+         makeBenchmark('loadline2-phone'),
+         makeBenchmarkDescriptor('web-power', {
+           flags: [makeFlag('--web-power-version', {
+             kind: 'choice',
+             choices: ['2.1', '3.0'],
+             defaultValue: '2.1',
+           })],
+         }),
+       ];
+       const retired = new RunConfigModel(storage);
+       retired.setCatalog(retiredCatalog);
+       expect(
+           retired.getFlagValueForBenchmark('web-power', '--web-power-version'))
+           .toBeUndefined();
+       retired.selectBenchmark('web-power');
+       expect(retired.getState().flagValues['--web-power-version'])
+           .toBeUndefined();
+
+       // Saved 2.0 that becomes the sole default is also dropped.
+       storage.setItem(CONFIG_STORAGE_KEY, JSON.stringify({
+         lastBenchmark: 'web-power',
+         browser: 'cdp:chrome',
+         benchmarks: {
+           'web-power': {
+             flagValues:
+                 {'--env-validation': 'warn', '--web-power-version': '2.0'},
+             extraTokens: [],
+           },
+         },
+       }));
+       const soleDefault = new RunConfigModel(storage);
+       soleDefault.setCatalog([makeBenchmarkDescriptor('web-power', {
+         flags: [makeFlag('--web-power-version', {
+           kind: 'choice',
+           choices: ['2.0'],
+           defaultValue: '2.0',
+         })],
+       })]);
+       expect(soleDefault.getState().flagValues['--web-power-version'])
+           .toBeUndefined();
+       expect(soleDefault.getModifiedFlags().has('--web-power-version'))
+           .toBe(false);
+
+       // Flagless catalog leaves the saved value untouched.
+       storage.setItem(CONFIG_STORAGE_KEY, JSON.stringify({
+         lastBenchmark: 'loadline2-phone',
+         browser: 'cdp:chrome',
+         benchmarks: {
+           'web-power': {
+             flagValues: {'--web-power-version': '2.0'},
+             extraTokens: [],
+           },
+         },
+       }));
+       const flagless = new RunConfigModel(storage);
+       flagless.setCatalog(
+           [makeBenchmark('loadline2-phone'), makeBenchmark('web-power')]);
+       expect(flagless.getFlagValueForBenchmark(
+                  'web-power', '--web-power-version'))
+           .toBe('2.0');
+
+       // Malformed (non-string) saved value and shorthand resolving to the new
+       // default are both pruned.
+       storage.setItem(CONFIG_STORAGE_KEY, JSON.stringify({
+         lastBenchmark: 'web-power',
+         browser: 'cdp:chrome',
+         benchmarks: {
+           'web-power': {
+             flagValues:
+                 {'--env-validation': 'warn', '--web-power-version': true},
+             extraTokens: [],
+           },
+         },
+       }));
+       const multiV2 = [makeBenchmarkDescriptor('web-power', {
+         flags: [makeFlag('--web-power-version', {
+           kind: 'choice',
+           choices: ['1.1', '2.0', '2.1'],
+           defaultValue: '2.1',
+         })],
+       })];
+       const malformed = new RunConfigModel(storage);
+       malformed.setCatalog(multiV2);
+       expect(malformed.getState().flagValues['--web-power-version'])
+           .toBeUndefined();
+
+       storage.setItem(CONFIG_STORAGE_KEY, JSON.stringify({
+         lastBenchmark: 'web-power',
+         browser: 'cdp:chrome',
+         benchmarks: {
+           'web-power': {
+             flagValues:
+                 {'--env-validation': 'warn', '--web-power-version': '2'},
+             extraTokens: [],
+           },
+         },
+       }));
+       const shorthandDefault = new RunConfigModel(storage);
+       shorthandDefault.setCatalog(multiV2);
+       expect(shorthandDefault.getState().flagValues['--web-power-version'])
+           .toBeUndefined();
+
+       // Live CLI edits are never silently pruned while active.
+       soleDefault.applyCommandLine(
+           'web-power --browser cdp:chrome --web-power-version=9.9');
+       expect(soleDefault.getState().flagValues['--web-power-version'])
+           .toBe('9.9');
+     });
+});

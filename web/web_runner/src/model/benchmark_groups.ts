@@ -7,7 +7,7 @@
  * belongs to, the order of the suites, and which variants are listed.
  */
 
-import {type BenchmarkDescriptor} from './catalog';
+import {type BenchmarkDescriptor, type CliFlagDescriptor} from './catalog';
 
 interface BenchmarkGroupSpec {
   id: string;
@@ -109,7 +109,7 @@ export function suiteForBenchmark(bench: BenchmarkDescriptor|null):
  * The variants of `group` the picker offers at all. Suites with sole
  * benchmarks offer only those, plus the active one if it is another.
  */
-export function listedVariants(
+function listedVariants(
     group: BenchmarkGroup, activeName: string): BenchmarkDescriptor[] {
   const soleNames = SOLE_BENCHMARKS[group.id];
   if (!soleNames) {
@@ -147,13 +147,160 @@ export function defaultSuiteVariant(
   return pool[pool.length - 1].name;
 }
 
+export const WEB_POWER_BENCHMARK = 'web-power';
+export const WEB_POWER_VERSION_FLAG = '--web-power-version';
+
+const ALL_DIGITS_RE = /^\d+$/;
+
+/** One selectable entry in a suite tab's variant popover. */
+export interface SuiteVariantOption {
+  /** Display name in the popover and tab tooltip (e.g. 'web-power-2.0'). */
+  label: string;
+  /** Real Crossbench benchmark name (e.g. 'web-power'). */
+  benchmarkName: string;
+  /** Selected `--web-power-version` value for version-backed Web Power rows. */
+  version?: string;
+  /** Optional menu item tooltip when the benchmark carries a summary. */
+  title?: string;
+}
+
+function webPowerVersionFlag(bench: BenchmarkDescriptor|undefined):
+    CliFlagDescriptor|undefined {
+  if (!bench || bench.name !== WEB_POWER_BENCHMARK) {
+    return undefined;
+  }
+  return bench.flags.find((f) => f.primaryFlag === WEB_POWER_VERSION_FLAG);
+}
+
+/** Whether `bench` exposes multiple Web Power versions in the suite picker. */
+export function hasWebPowerVersionChoices(
+    bench: BenchmarkDescriptor|undefined|null): boolean {
+  return (webPowerVersionFlag(bench ?? undefined)?.choices?.length ?? 0) > 1;
+}
+
+/** Available `--web-power-version` choices in natural ascending order. */
+function webPowerVersionChoices(bench: BenchmarkDescriptor|undefined):
+    string[] {
+  const choices = webPowerVersionFlag(bench)?.choices ?? [];
+  return [...choices].sort(NATURAL_COLLATOR.compare);
+}
+
+/** Default `--web-power-version` from the catalog, or '' when absent. */
+export function defaultWebPowerVersion(bench: BenchmarkDescriptor|undefined):
+    string {
+  const value = webPowerVersionFlag(bench)?.defaultValue;
+  return value === null || value === undefined ? '' : String(value);
+}
+
+/**
+ * Resolves `selectedVersion` against `bench`'s `--web-power-version` flag.
+ * Matches `WebPowerVersion.parse`: exact choice wins; all-digit strings expand
+ * to the latest matching `A.x` choice; omitted values use `defaultValue`.
+ */
+export function resolveWebPowerVersion(
+    bench: BenchmarkDescriptor|undefined,
+    selectedVersion: string|undefined): string {
+  const flag = webPowerVersionFlag(bench);
+  if (!flag) {
+    return '';
+  }
+  if (selectedVersion) {
+    const choices = flag.choices ?? [];
+    if (choices.includes(selectedVersion)) {
+      return selectedVersion;
+    }
+    if (ALL_DIGITS_RE.test(selectedVersion)) {
+      const majorPrefix = `${selectedVersion.replace(/^0+(?=\d)/, '')}.`;
+      const matching = choices.filter((c) => c.startsWith(majorPrefix));
+      if (matching.length > 0) {
+        return matching.sort(NATURAL_COLLATOR.compare)[matching.length - 1];
+      }
+    }
+    return selectedVersion;
+  }
+  return defaultWebPowerVersion(bench);
+}
+
+/**
+ * Whether `value` selects one of `bench`'s `--web-power-version` choices
+ * (empty string denotes the default; all-digit shorthand resolves first).
+ */
+export function isSelectableWebPowerVersion(
+    bench: BenchmarkDescriptor|undefined|null, value: unknown): boolean {
+  const choices = webPowerVersionFlag(bench ?? undefined)?.choices ?? [];
+  if (choices.length === 0 || typeof value !== 'string') {
+    return false;
+  }
+  return value === '' ||
+      choices.includes(resolveWebPowerVersion(bench ?? undefined, value));
+}
+
+/**
+ * Display name of `bench` as a picker variant or result batch (e.g.
+ * 'web-power-2.0' when Web Power offers multiple versions, else `bench.name`).
+ */
+export function formatBenchmarkVariantName(
+    bench: BenchmarkDescriptor|undefined|null,
+    selectedVersion?: string): string {
+  if (!bench) {
+    return '';
+  }
+  if (hasWebPowerVersionChoices(bench)) {
+    const version = resolveWebPowerVersion(bench, selectedVersion);
+    return version ? `${bench.name}-${version}` : bench.name;
+  }
+  return bench.name;
+}
+
+function expandBenchmarkOptions(benchmarks: readonly BenchmarkDescriptor[]):
+    SuiteVariantOption[] {
+  const options: SuiteVariantOption[] = [];
+  for (const bench of benchmarks) {
+    const title = bench.summary && bench.summary !== bench.name ?
+        bench.summary :
+        undefined;
+    if (hasWebPowerVersionChoices(bench)) {
+      for (const version of webPowerVersionChoices(bench)) {
+        options.push({
+          label: `${bench.name}-${version}`,
+          benchmarkName: bench.name,
+          version,
+          title,
+        });
+      }
+      continue;
+    }
+    options.push({label: bench.name, benchmarkName: bench.name, title});
+  }
+  return options;
+}
+
+/**
+ * The variant entries shown in `group`'s popover. When `web-power` declares
+ * multiple `--web-power-version` choices, each version appears as its own row.
+ */
+export function suiteVariantOptions(
+    group: BenchmarkGroup, activeName: string): SuiteVariantOption[] {
+  return expandBenchmarkOptions(listedVariants(group, activeName));
+}
+
+/**
+ * All variant labels across `benchmarks` in tab-then-popover order, used to
+ * pick the slide direction when switching variants.
+ */
+export function allVariantLabelsInOrder(
+    benchmarks: ReadonlyArray<BenchmarkDescriptor>): string[] {
+  return groupBenchmarks(benchmarks)
+      .flatMap((group) => expandBenchmarkOptions(group.benchmarks))
+      .map((option) => option.label);
+}
+
 /** Short inline badge text for `benchmarkName` inside `groupId`'s button. */
 export function variantSubLabel(
-    groupId: string, benchmarkName: string): string {
-  if (groupId === 'web-power' && benchmarkName === 'web-power') {
-    // TODO: Read Web Power's version programmatically via cli_catalog.py
-    // (from crossbench.benchmarks.web_power.base.VERSION_STRING).
-    return '1.1';
+    groupId: string, benchmarkName: string, bench?: BenchmarkDescriptor,
+    selectedVersion?: string): string {
+  if (groupId === 'web-power' && benchmarkName === WEB_POWER_BENCHMARK) {
+    return resolveWebPowerVersion(bench, selectedVersion);
   }
   const prefix = SUITE_NAME_PREFIXES[groupId];
   return prefix ? benchmarkName.replace(prefix, '') : benchmarkName;

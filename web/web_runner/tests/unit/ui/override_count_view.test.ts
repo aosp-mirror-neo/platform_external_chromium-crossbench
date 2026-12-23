@@ -77,6 +77,81 @@ describe('OverrideCountView', () => {
     expect(advancedButton().title).toBe(PLAIN_TITLE);
   });
 
+  it('does not count --web-power-version as an override when selectable from ' +
+         'the Web Power picker',
+     () => {
+       const versionFlag = makeFlag('--web-power-version', {
+         group: 'Benchmark',
+         kind: 'choice',
+         choices: ['1.1', '2.0'],
+         defaultValue: '1.1',
+       });
+       loadIndexHtmlBody();
+       const model = new RunConfigModel(null);
+       new OverrideCountView(model);
+       model.setCatalog([
+         makeBenchmarkDescriptor('web-power', {
+           flags: [
+             versionFlag,
+             makeFlag('--repeat'),
+             makeFlag('--env-validation'),
+           ],
+         }),
+         makeBenchmarkDescriptor('web-power-idle', {
+           flags: [versionFlag, makeFlag('--env-validation')],
+         }),
+       ]);
+
+       model.selectBenchmark('web-power', {'--web-power-version': '2.0'});
+       expect(count().hidden).toBe(true);
+       expect(advancedButton().title).toBe(PLAIN_TITLE);
+
+       model.setFlagValue('--repeat', '3');
+       expect(count().hidden).toBe(false);
+       expect(count().textContent).toBe('1');
+       expect(advancedButton().title).toContain('--repeat');
+       expect(advancedButton().title).not.toContain('--web-power-version');
+
+       // Unrecognized values typed via CLI are still reported as overrides.
+       model.resetToDefaults();
+       model.setFlagValue('--web-power-version', '9.9');
+       expect(count().hidden).toBe(false);
+       expect(count().textContent).toBe('1');
+       expect(advancedButton().title).toContain('--web-power-version');
+
+       model.setFlagValue('--web-power-version', '2.0.0');
+       expect(count().hidden).toBe(false);
+       model.setFlagValue('--web-power-version', ' 2.0 ');
+       expect(count().hidden).toBe(false);
+
+       // On a subset variant (where the tab shows 'idle', not a version), the
+       // flag is still reported as an override.
+       model.selectBenchmark('web-power-idle', {'--web-power-version': '2.0'});
+       expect(count().hidden).toBe(false);
+       expect(count().textContent).toBe('1');
+       expect(advancedButton().title).toContain('--web-power-version');
+     });
+
+  it('still counts --web-power-version when only a single choice exists',
+     () => {
+       const soleChoice = makeFlag('--web-power-version', {
+         group: 'Benchmark',
+         kind: 'choice',
+         choices: ['2.0'],
+         defaultValue: '2.0',
+       });
+       loadIndexHtmlBody();
+       const model = new RunConfigModel(null);
+       new OverrideCountView(model);
+       model.setCatalog(
+           [makeBenchmarkDescriptor('web-power', {flags: [soleChoice]})]);
+
+       model.setFlagValue('--web-power-version', '2.0');
+       expect(count().hidden).toBe(false);
+       expect(count().textContent).toBe('1');
+       expect(advancedButton().title).toContain('--web-power-version');
+     });
+
   it('fails loudly when its element was renamed', () => {
     loadIndexHtmlBody();
     renameElementId('advanced-override-count');

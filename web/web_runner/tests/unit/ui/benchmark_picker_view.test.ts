@@ -4,12 +4,35 @@
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
+import {type BenchmarkDescriptor} from '../../../src/model/catalog';
 import {RunConfigModel} from '../../../src/model/run_config';
 import {BenchmarkPickerView, SHOW_UNVETTED_STORAGE_KEY} from '../../../src/ui/benchmark_picker_view';
-import {loadIndexHtmlBody, makeBenchmarkDescriptor} from '../../support/app_harness';
+import {loadIndexHtmlBody, makeBenchmarkDescriptor, makeFlag} from '../../support/app_harness';
 import {commandInput, mountRunConfigPage, renameElementId} from '../../support/run_config_page';
 
 const makeBenchmark = (name: string) => makeBenchmarkDescriptor(name);
+
+function makeWebPowerVersionFlag(
+    choices: string[] = ['1.1', '2.0'], defaultValue = '1.1') {
+  return makeFlag('--web-power-version', {
+    group: 'Benchmark',
+    kind: 'choice',
+    choices,
+    defaultValue,
+  });
+}
+
+function makeWebPower(
+    choices: string[] = ['1.1', '2.0'], defaultValue = '1.1') {
+  return makeBenchmarkDescriptor(
+      'web-power', {flags: [makeWebPowerVersionFlag(choices, defaultValue)]});
+}
+
+function mountWithCatalog(benchmarks: BenchmarkDescriptor[]): RunConfigModel {
+  const model = mountRunConfigPage();
+  model.setCatalog(benchmarks);
+  return model;
+}
 
 describe('BenchmarkPickerView', () => {
   beforeEach(() => {
@@ -40,6 +63,8 @@ describe('BenchmarkPickerView', () => {
   const suiteIds = () =>
       Array.from(tabs().querySelectorAll<HTMLElement>('.suite-split-wrap'))
           .map((wrap) => wrap.dataset.groupId);
+  const suiteBadge = (suiteId: string) =>
+      tabs().querySelector(`[data-group-id="${suiteId}"] .suite-split-sub`);
 
   /** Clicks "Shown" or "Hidden" in the Debug card's unvetted switch. */
   function setShowUnvetted(show: boolean): void {
@@ -158,35 +183,122 @@ describe('BenchmarkPickerView', () => {
     expect(menuItems()).toEqual(['speedometer_2.1', 'speedometer_3.1']);
   });
 
-  it('renders Web Power with its 1.1 version badge and no menu unless a ' +
-         'subset variant is selected via CLI',
+  it('switches Web Power versions from the ▾ popover and remembers the badge ' +
+         'across tabs and reloads',
      () => {
-       const model = mount([
-         'loadline2-phone',
-         'web-power',
-         'web-power-idle',
-         'web-power-scroll',
-       ]);
+       const catalog = [
+         makeBenchmark('loadline2-phone'),
+         makeWebPower(['1.1', '2.0'], '1.1'),
+         makeBenchmark('web-power-idle'),
+         makeBenchmark('web-power-scroll'),
+       ];
+       const model = mountWithCatalog(catalog);
 
-       // Sole-benchmark suites omit the ▾ caret while showing Web Power's
-       // version badge.
-       expect(tabs().querySelector('[data-suite-menu="web-power"]')).toBeNull();
+       // Multiple --web-power-version choices expose the ▾ caret with each
+       // version as a row, defaulting to the catalog's defaultValue.
+       expect(suiteBadge('web-power')?.textContent).toBe('1.1');
        expect(
-           tabs()
-               .querySelector(
-                   '[data-group-id="web-power"] .suite-split-sub')!.textContent)
-           .toBe('1.1');
-
-       // If a subset variant is selected via CLI, the sub-badge updates and ▾
-       // appears so the user can see it and switch back to web-power.
-       model.selectBenchmark('web-power-idle');
-       expect(
-           tabs()
-               .querySelector(
-                   '[data-group-id="web-power"] .suite-split-sub')!.textContent)
-           .toBe('idle');
+           tabs().querySelector<HTMLElement>(
+                     '[data-suite-select="web-power"]')!.title)
+           .toBe('web-power-1.1');
        click('[data-suite-menu="web-power"]');
-       expect(menuItems()).toEqual(['web-power', 'web-power-idle']);
+       expect(menuItems()).toEqual(['web-power-1.1', 'web-power-2.0']);
+       expect(Array.from(tabs().querySelectorAll('.suite-menu-item'))
+                  .map((item) => item.getAttribute('aria-checked')))
+           .toEqual(['false', 'false']);
+
+       // Picking web-power-2.0 from another tab activates web-power at 2.0.
+       click('[data-benchmark="web-power-2.0"]');
+       expect(model.getState().benchmarkName).toBe('web-power');
+       expect(model.getState().flagValues['--web-power-version']).toBe('2.0');
+       expect(suiteBadge('web-power')?.textContent).toBe('2.0');
+       expect(
+           tabs().querySelector<HTMLElement>(
+                     '[data-suite-select="web-power"]')!.title)
+           .toBe('web-power-2.0');
+       click('[data-suite-menu="web-power"]');
+       expect(Array.from(tabs().querySelectorAll('.suite-menu-item'))
+                  .map((item) => item.getAttribute('aria-checked')))
+           .toEqual(['false', 'true']);
+       document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
+
+       // Switching to another suite keeps 2.0 on the inactive Web Power badge,
+       // both in-session and after a reload.
+       click('[data-suite-select="loadline"]');
+       expect(suiteBadge('web-power')?.textContent).toBe('2.0');
+
+       const reloaded = mountWithCatalog(catalog);
+       expect(reloaded.getState().benchmarkName).toBe('loadline2-phone');
+       expect(suiteBadge('web-power')?.textContent).toBe('2.0');
+       click('[data-suite-select="web-power"]');
+       expect(reloaded.getState().flagValues['--web-power-version'])
+           .toBe('2.0');
+
+       // Picking the default version clears the flag and updates the badge.
+       click('[data-suite-menu="web-power"]');
+       click('[data-benchmark="web-power-1.1"]');
+       expect(reloaded.getState().flagValues['--web-power-version'])
+           .toBeUndefined();
+       expect(suiteBadge('web-power')?.textContent).toBe('1.1');
+
+       // Major-only shorthand resolves against choices, and clearing from 2.0
+       // returns the badge to the default.
+       reloaded.setFlagValue('--web-power-version', '2');
+       expect(suiteBadge('web-power')?.textContent).toBe('2.0');
+       reloaded.setFlagValue('--web-power-version', undefined);
+       expect(suiteBadge('web-power')?.textContent).toBe('1.1');
+
+       // A subset variant selected via CLI appears alongside the version rows.
+       reloaded.selectBenchmark('web-power-idle');
+       expect(suiteBadge('web-power')?.textContent).toBe('idle');
+       click('[data-suite-menu="web-power"]');
+       expect(menuItems()).toEqual([
+         'web-power-1.1',
+         'web-power-2.0',
+         'web-power-idle',
+       ]);
+       expect(Array.from(tabs().querySelectorAll('.suite-menu-item'))
+                  .map((item) => item.getAttribute('aria-checked')))
+           .toEqual(['false', 'false', 'true']);
+     });
+
+  it('omits the Web Power caret without multiple version choices and omits ' +
+         'the badge when the flag is absent',
+     () => {
+       mountWithCatalog([makeWebPower(['2.0'], '2.0')]);
+       expect(tabs().querySelector('[data-suite-menu="web-power"]')).toBeNull();
+       expect(suiteBadge('web-power')?.textContent).toBe('2.0');
+
+       localStorage.clear();
+       mountWithCatalog([makeBenchmark('web-power')]);
+       expect(tabs().querySelector('[data-suite-menu="web-power"]')).toBeNull();
+       expect(suiteBadge('web-power')).toBeNull();
+
+       localStorage.clear();
+       mountWithCatalog([makeWebPower(['1.1', '2.0'], '2.0')]);
+       expect(suiteBadge('web-power')?.textContent).toBe('2.0');
+
+       // If a previously saved version is retired, reload falls back to the
+       // new catalog default instead of displaying the retired badge.
+       localStorage.clear();
+       mountWithCatalog([
+         makeBenchmark('loadline2-phone'),
+         makeWebPower(['1.1', '2.0'], '1.1'),
+       ]);
+       click('[data-suite-menu="web-power"]');
+       click('[data-benchmark="web-power-2.0"]');
+       click('[data-suite-select="loadline"]');
+       mountWithCatalog([
+         makeBenchmark('loadline2-phone'),
+         makeWebPower(['2.1', '3.0'], '2.1'),
+       ]);
+       expect(suiteBadge('web-power')?.textContent).toBe('2.1');
+       click('[data-suite-select="web-power"]');
+       expect(suiteBadge('web-power')?.textContent).toBe('2.1');
+       click('[data-suite-menu="web-power"]');
+       expect(Array.from(tabs().querySelectorAll('.suite-menu-item'))
+                  .map((item) => item.getAttribute('aria-checked')))
+           .toEqual(['true', 'false']);
      });
 
   it('lists every suite up front in a fixed order', () => {
@@ -395,6 +507,32 @@ describe('BenchmarkPickerView', () => {
       expect(active(model)).toBe('jetstream_3.0');
       expect(slides).toEqual([]);
     });
+
+    it('slides between Web Power versions in popover order and skips ' +
+           're-selecting the active one',
+       () => {
+         const model = mountWithCatalog([
+           makeBenchmark('loadline2-phone'),
+           makeWebPower(['1.1', '2.0'], '1.1'),
+         ]);
+         click('[data-suite-select="web-power"]');
+         slides = [];
+
+         click('[data-suite-menu="web-power"]');
+         click('[data-benchmark="web-power-2.0"]');
+         click('[data-suite-menu="web-power"]');
+         click('[data-benchmark="web-power-2.0"]');
+         expect(tabs().querySelector('.suite-variant-menu')).toBeNull();
+         click('[data-suite-menu="web-power"]');
+         click('[data-benchmark="web-power-1.1"]');
+
+         // An unrecognized CLI version still slides relative to Web Power's
+         // tab position rather than inverting direction via index -1.
+         model.setFlagValue('--web-power-version', '9.9');
+         click('[data-suite-select="loadline"]');
+         click('[data-suite-select="web-power"]');
+         expect(slides).toEqual(['forward', 'back', 'back', 'forward']);
+       });
   });
 
   describe('the catch-all tab', () => {

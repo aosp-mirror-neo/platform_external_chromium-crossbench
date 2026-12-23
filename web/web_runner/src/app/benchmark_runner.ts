@@ -11,6 +11,7 @@
 import {isGcsAuthError} from '../cloud/gcs_client';
 import {GCS_READONLY_SCOPE, getEffectiveAccessToken, signInWithGooglePopup} from '../cloud/gis_auth';
 import {type WebAdbBridge} from '../device/webadb_bridge';
+import {formatBenchmarkVariantName, WEB_POWER_VERSION_FLAG} from '../model/benchmark_groups';
 import {browserArgRequiresGcsDownload, isAndroidPackageListed, latestInstallFallback, resolveLatestBrowserSpec} from '../model/browser_spec';
 import {missingBrowserHint} from '../model/log_lines';
 import {formatWorkerDeviceId} from '../model/results_format';
@@ -96,8 +97,11 @@ export class BenchmarkRunner {
         null;
 
     const startedAt = new Date();
-    const benchmarkName =
-        args[0] || runConfig.getActiveBenchmark()?.name || 'benchmark';
+    const activeBench = runConfig.getActiveBenchmark();
+    const versionFlag = runConfig.getState().flagValues[WEB_POWER_VERSION_FLAG];
+    const variantName = formatBenchmarkVariantName(
+        activeBench, typeof versionFlag === 'string' ? versionFlag : undefined);
+    const benchmarkName = variantName || args[0] || 'benchmark';
     const deviceName = deviceSession.connectedDeviceName;
     const deviceSerial = deviceSession.serial;
     const batchOptions: ResultBatchOptions = {
