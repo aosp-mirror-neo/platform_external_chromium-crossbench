@@ -30,7 +30,7 @@ if (args.selector) {
 
 let bottom_inset = 0;
 let inset_probe = null;
-if (window.screenY === 0 && window.outerHeight === screen.height) {
+if (element && window.screenY === 0 && window.outerHeight === screen.height) {
   const cache = window.__crossbench_inset_cache;
   if (cache && cache.outerH === window.outerHeight &&
       cache.innerH === window.visualViewport.height) {

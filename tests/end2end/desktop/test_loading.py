@@ -428,6 +428,63 @@ class TestDesktopLoading:
 
     self.run_loading_test(browser_config, page_config, test_env)
 
+  def test_wait_for_element_before_document_has_root_element(
+    self, browser_config: str, test_env: TestEnv
+  ) -> None:
+    test_page = urllib.parse.quote("""
+<!DOCTYPE html>
+<html>
+<body>
+  <div id="target">Target</div>
+</body>
+</html>
+""")
+    # Makes the page look like a window that spans the whole display, as on
+    # Android 15 and later, so that select_element.js would measure the bottom
+    # inset. Removes the root element until wait_for_element's first poll runs,
+    # then re-attaches it asynchronously so that poll observes a rootless
+    # document (matching a document that has just started loading).
+    remove_root_element_js = """
+      Object.defineProperty(window, 'screenY', {value: 0});
+      Object.defineProperty(
+          window, 'outerHeight', {get: () => screen.height});
+      const root = document.documentElement;
+      root.remove();
+      const origQuerySelectorAll = document.querySelectorAll.bind(document);
+      document.querySelectorAll = function(...args) {
+        if (!document.documentElement) {
+          document.querySelectorAll = origQuerySelectorAll;
+          setTimeout(() => document.appendChild(root), 0);
+        }
+        return origQuerySelectorAll(...args);
+      };
+    """
+
+    page_config = {
+      "pages": {
+        "RootElementTest": {
+          "actions": [
+            {
+              "action": "get",
+              "url": f"data:text/html;charset=utf-8,{test_page}",
+              "ready_state": "complete",
+            },
+            {"action": "js", "script": remove_root_element_js},
+            # Waiting has to carry on until the root element is back. It
+            # used to fail on its first look, in a script that expected one.
+            {
+              "action": "wait_for_element",
+              "selector": "div[id='target']",
+              "timeout": "10s",
+            },
+          ],
+        },
+      },
+    }
+
+    self.run_loading_test(browser_config, page_config, test_env)
+    self.assert_run_succeeded(test_env)
+
   def test_mouse_move(self, browser_config: str, test_env: TestEnv) -> None:
     self.check_input_source_supported(browser_config, InputSource.MOUSE)
     test_page = urllib.parse.quote("""

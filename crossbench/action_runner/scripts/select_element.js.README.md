@@ -68,9 +68,13 @@ top browser chrome.
 Because CSS environment variables (`env(...)`) cannot be read directly from
 JavaScript without evaluating CSS on an element:
 
-1. When `window.screenY === 0 && window.outerHeight === screen.height`, the
-   script checks `window.__crossbench_inset_cache` for a cached measurement
-   matching the current `(window.outerHeight, window.visualViewport.height)`.
+1. When an element matched (or `selector` was omitted, targeting `window`) and
+   `window.screenY === 0 && window.outerHeight === screen.height`, the script
+   checks `window.__crossbench_inset_cache` for a cached measurement matching
+   the current `(window.outerHeight, window.visualViewport.height)`. Skipping
+   the probe when no element matched avoids unnecessary DOM mutations and
+   layout reflows while polling, including in a just-started document whose
+   `document.documentElement` is still `null`.
 2. On a cache miss, it attaches a hidden, zero-width `<div>` (`inset_probe`)
    with:
    ```css
