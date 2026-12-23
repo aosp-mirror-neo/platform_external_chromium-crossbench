@@ -1765,6 +1765,38 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
       },
     )
 
+  def test_dump_java_heap_formats_integer_timeout(self) -> None:
+    written_cfg: list[str] = []
+
+    def fake_write_text(path: pth.AnyPathLike, content: str) -> None:
+      del path
+      written_cfg.append(content)
+
+    self.expect_sh(
+      "perfetto --config /data/misc/perfetto-configs/lbl.txtpb "
+      "--txt --out /data/misc/perfetto-traces/lbl.trace.pb"
+    )
+    with (
+      mock.patch.object(
+        self.platform, "write_text", side_effect=fake_write_text
+      ),
+      mock.patch.object(self.platform, "rm") as mock_rm,
+    ):
+      result = self.platform.dump_java_heap(
+        identifier="com.android.chrome",
+        label="lbl",
+        trace_buffer_size_kb=131072,
+        timeout=dt.timedelta(seconds=30),
+      )
+    self.assertEqual(
+      result, self.platform.path("/data/misc/perfetto-traces/lbl.trace.pb")
+    )
+    self.assertEqual(len(written_cfg), 1)
+    self.assertIn("data_source_stop_timeout_ms: 30000\n", written_cfg[0])
+    mock_rm.assert_called_once_with(
+      self.platform.path("/data/misc/perfetto-configs/lbl.txtpb"),
+      missing_ok=True,
+    )
   def test_process_meminfo_timeout(self):
     self.expect_sh(
       "dumpsys -T 10000 meminfo --proto --package com.android.chrome",

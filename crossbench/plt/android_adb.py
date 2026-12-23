@@ -1989,7 +1989,7 @@ class AndroidAdbPlatform(
     timeout: dt.timedelta,
   ) -> pth.AnyPath:
 
-    timeout_ms = timeout / dt.timedelta(milliseconds=1)
+    timeout_ms = int(timeout / dt.timedelta(milliseconds=1))
     cfg_path = self.path(f"/data/misc/perfetto-configs/{label}.txtpb")
     dump_path = self.path(f"/data/misc/perfetto-traces/{label}.trace.pb")
     cfg = ANDROID_JAVA_HPROF_PERFETTO_CFG.format(
