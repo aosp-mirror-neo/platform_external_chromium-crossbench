@@ -13,10 +13,12 @@ controls before Pyodide has started. The TypeScript types of the catalog are
 in web/web_runner/src/engine/cli_introspector.ts.
 """
 
+import annotationlib
 import argparse
 import contextlib
 import datetime as dt
 import enum
+import inspect
 import json
 import sys
 from typing import TYPE_CHECKING, Final
@@ -53,7 +55,7 @@ _MULTI_VALUE_ACTIONS: Final[tuple[str, ...]] = (
   "_AppendAction",
   "_ExtendAction",
 )
-_NUMBER_TYPE_HINTS: Final[tuple[str, ...]] = ("int", "float", "port_number")
+_NUMBER_TYPE_HINTS: Final[tuple[str, ...]] = ("int", "float")
 
 _STORY_FLAG_HINTS: Final[tuple[str, ...]] = (
   "--story",
@@ -193,6 +195,22 @@ def _primary_flag(action: argparse.Action, option_strings: list[str]) -> str:
   return max(long_options, key=len)
 
 
+def _returns_number(type_fn: object) -> bool:
+  """Returns whether `type_fn` is annotated to return `int` or `float`.
+
+  Assumes int/float-returning parsers accept plain decimal CLI syntax.
+  """
+  if not callable(type_fn):
+    return False
+  try:
+    sig = inspect.signature(
+      type_fn, annotation_format=annotationlib.Format.FORWARDREF
+    )
+  except TypeError, ValueError:
+    return False
+  return sig.return_annotation in (int, float)
+
+
 def _classify_kind(
   action: argparse.Action,
 ) -> tuple[str, bool | None, list[str] | None]:
@@ -208,15 +226,17 @@ def _classify_kind(
       for c in action.choices
     ]
     return "choice", None, choices
+  if action.nargs in ("+", "*") or action_name in _MULTI_VALUE_ACTIONS:
+    return "multi", None, None
   type_name = _type_name(action.type)
   if "duration" in type_name or isinstance(action.default, dt.timedelta):
     return "duration", None, None
-  if action.type in (int, float) or any(
-    hint in type_name for hint in _NUMBER_TYPE_HINTS
+  if (
+    action.type in (int, float)
+    or _returns_number(action.type)
+    or any(hint in type_name for hint in _NUMBER_TYPE_HINTS)
   ):
     return "number", None, None
-  if action.nargs in ("+", "*") or action_name in _MULTI_VALUE_ACTIONS:
-    return "multi", None, None
   return "string", None, None
 
 

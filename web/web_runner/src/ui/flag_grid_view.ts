@@ -111,6 +111,11 @@ function buildValueControl(
   }
   return el('input', {
     type: desc.kind === 'number' ? 'number' : 'text',
+    // Applied intentionally to all numeric inputs (including integer-only
+    // flags, which Crossbench still validates on parse) so default step="1"
+    // constraint validation does not reject decimals without splitting the
+    // catalog schema.
+    attrs: desc.kind === 'number' ? {step: 'any'} : undefined,
     placeholder,
     value: typeof current === 'string' ? current : '',
     onInput: (_, input) => apply(input.value.trim() || undefined),

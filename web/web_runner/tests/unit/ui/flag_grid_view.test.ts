@@ -107,11 +107,12 @@ describe('FlagGridView', () => {
     ];
 
     /** Only the flag grid, on a model that remembers nothing. */
-    function mountAlone(): RunConfigModel {
+    function mountAlone(catalogFlags = flags): RunConfigModel {
       loadIndexHtmlBody();
       const model = new RunConfigModel(null);
       new FlagGridView(model);
-      model.setCatalog([makeBenchmarkDescriptor('loadline2-phone', {flags})]);
+      model.setCatalog(
+          [makeBenchmarkDescriptor('loadline2-phone', {flags: catalogFlags})]);
       return model;
     }
     const value = (model: RunConfigModel, flag: string) =>
@@ -140,6 +141,28 @@ describe('FlagGridView', () => {
       // The command bar belongs to another view.
       expect(commandInput().value).toBe('');
     });
+
+    it('sets step="any" only on numeric flag inputs so decimals validate',
+       () => {
+         const model = mountAlone([
+           makeFlag('--inline-ratio', {kind: 'number', group: 'Benchmark'}),
+           makeFlag('--label', {group: 'Runner'}),
+           makeFlag('--cool-down-time', {kind: 'duration', group: 'Runner'}),
+         ]);
+         const input = card('--inline-ratio').querySelector('input')!;
+         expect(input.type).toBe('number');
+         expect(input.getAttribute('step')).toBe('any');
+         typeInto('--inline-ratio', '0.55');
+         expect(input.validity.stepMismatch).toBe(false);
+         expect(input.validity.valid).toBe(true);
+         expect(value(model, '--inline-ratio')).toBe('0.55');
+
+         expect(card('--label').querySelector('input')!.hasAttribute('step'))
+             .toBe(false);
+         expect(card('--cool-down-time')
+                    .querySelector('input')!.hasAttribute('step'))
+             .toBe(false);
+       });
 
     it('builds a control that suits the kind of each flag', () => {
       const model = mountAlone();

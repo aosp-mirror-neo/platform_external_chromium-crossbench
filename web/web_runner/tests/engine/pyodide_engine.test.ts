@@ -80,6 +80,77 @@ describe('PyodideEngine integration (Real WASM)', () => {
            webPower!.flags.some(
                (f) => f.primaryFlag === '--stabilization-time'))
            .toBe(true);
+       expect(
+           webPower!.flags.find((f) => f.primaryFlag === '--inline-ratio')
+               ?.kind)
+           .toBe('number');
+
+       const classifiedKinds = await engine.runScript(`
+import argparse, functools, inspect, json
+from cb_web_runner import cli_catalog
+
+try:
+    inspect.signature(vars)
+except ValueError:
+    pass
+else:
+    raise AssertionError("expected inspect.signature(vars) to raise ValueError")
+
+def parse_count(v: str) -> int: return int(v)
+def parse_ratio(v: str) -> float: return float(v)
+def parse_flag(v: str) -> bool: return bool(v)
+def parse_seed(v: str) -> str | int | None: return v
+def parse_fwd_param(v: MissingMod.MissingType) -> int: return 1
+def parse_fwd_ret(v: str) -> MissingReturn: return v
+def parse_scaled(scale: float, v: str) -> float: return scale * float(v)
+
+def parse_duration(v: str) -> str: return v
+
+parser = argparse.ArgumentParser(add_help=False)
+actions = {
+    "int_fn": parser.add_argument("--a", type=parse_count),
+    "float_fn": parser.add_argument("--b", type=parse_ratio),
+    "bool_fn": parser.add_argument("--c", type=parse_flag),
+    "union_fn": parser.add_argument("--d", type=parse_seed),
+    "fwd_param": parser.add_argument("--e", type=parse_fwd_param),
+    "fwd_ret": parser.add_argument("--f", type=parse_fwd_ret),
+    "none": parser.add_argument("--g", type=None),
+    "partial": parser.add_argument("--h", type=functools.partial(parse_scaled, 2.0)),
+    "builtin_int": parser.add_argument("--i", type=int),
+    "builtin_float": parser.add_argument("--j", type=float),
+    "builtin_str": parser.add_argument("--k", type=str),
+    "no_sig": parser.add_argument("--l", type=vars),
+    "append_int": parser.add_argument("--m", action="append", type=parse_count),
+    "nargs_plus_int": parser.add_argument("--n", nargs="+", type=int),
+    "append_duration": parser.add_argument("--o", action="append", type=parse_duration),
+}
+result = {
+    name: cli_catalog._classify_kind(action)[0]
+    for name, action in actions.items()
+}
+result["returns_number_int"] = cli_catalog._returns_number(int)
+result["returns_number_none"] = cli_catalog._returns_number(None)
+json.dumps(result)
+`);
+       expect(JSON.parse(String(classifiedKinds))).toEqual({
+         int_fn: 'number',
+         float_fn: 'number',
+         bool_fn: 'string',
+         union_fn: 'string',
+         fwd_param: 'number',
+         fwd_ret: 'string',
+         none: 'string',
+         partial: 'number',
+         builtin_int: 'number',
+         builtin_float: 'number',
+         builtin_str: 'string',
+         no_sig: 'string',
+         append_int: 'multi',
+         nargs_plus_int: 'multi',
+         append_duration: 'multi',
+         returns_number_int: false,
+         returns_number_none: false,
+       });
 
        const loadline1Phone =
            catalog.benchmarks.find((b) => b.name === 'loadline-phone');
