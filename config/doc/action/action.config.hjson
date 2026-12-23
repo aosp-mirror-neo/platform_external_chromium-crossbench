@@ -258,6 +258,12 @@
         "action": "close_all_apps"
       }
     ]
+    "rotate": [
+      {
+        "action": "rotate"
+        "rotation": 90
+      }
+    ]
     "close_tab": [
       {
         "action": "close_tab"

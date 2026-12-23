@@ -1958,6 +1958,32 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     self.expect_sh("am start -W -n com.android.settings/.Settings")
     self.platform.launch_app("com.android.settings/.Settings")
 
+  def test_set_screen_rotation(self) -> None:
+    with self.assertRaises(ValueError):
+      self.platform.set_screen_rotation(45)
+    self.expect_sh("wm user-rotation", result="free\n")
+    self.expect_sh("wm user-rotation lock 1")
+    self.platform.set_screen_rotation(90)
+    self.expect_sh("wm user-rotation lock 0")
+    self.platform.set_screen_rotation(0)
+    self.expect_sh("wm user-rotation free")
+    self.platform.teardown()
+    # Second teardown does not re-emit restore.
+    self.platform.teardown()
+
+  def test_set_screen_rotation_restores_locked_rotation(self) -> None:
+    self.expect_sh("wm user-rotation", result="lock 2\n")
+    self.expect_sh("wm user-rotation lock 1")
+    self.platform.set_screen_rotation(90)
+    self.expect_sh("wm user-rotation lock 2")
+    self.platform.teardown()
+
+  def test_set_screen_rotation_ignores_unparseable_initial_state(self) -> None:
+    self.expect_sh("wm user-rotation", result="unknown\n")
+    self.expect_sh("wm user-rotation lock 1")
+    self.platform.set_screen_rotation(90)
+    self.platform.teardown()
+
   def test_close_app(self) -> None:
     proto_out = self._create_activities_proto(
       (101, 1, "com.android.settings/.Settings"),

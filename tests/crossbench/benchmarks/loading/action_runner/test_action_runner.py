@@ -22,6 +22,7 @@ from crossbench.action_runner.action.position import (
 )
 from crossbench.action_runner.action.probe import ProbeAction
 from crossbench.action_runner.action.raw_input import RawInputAction
+from crossbench.action_runner.action.rotate import RotateAction, ScreenRotation
 from crossbench.action_runner.action.scroll import ScrollAction
 from crossbench.action_runner.action.start_browser import StartBrowserAction
 from crossbench.action_runner.action.swipe import SwipeAction
@@ -2022,6 +2023,21 @@ class ActionRunnerInputTestCase(ActionRunnerTestCase):
     ) as mock_launch_app:
       self.run_action(launch_action)
     mock_launch_app.assert_called_once_with("com.android.settings/.Settings")
+
+  def test_rotate(self) -> None:
+    rotate_action = RotateAction(rotation=ScreenRotation.DEG_90)
+    with mock.patch.object(
+      self.action_runner.browser_platform, "set_screen_rotation"
+    ) as mock_rotate:
+      self.run_action(rotate_action)
+    mock_rotate.assert_called_once_with(90)
+
+  def test_rotate_not_implemented_raises(self) -> None:
+    rotate_action = RotateAction(rotation=ScreenRotation.DEG_90)
+    with self.assertRaisesRegex(
+      NotImplementedError, "'set_screen_rotation' is not supported"
+    ):
+      self.run_action(rotate_action)
 
   def test_launch_app_not_implemented_raises(self) -> None:
     launch_action = LaunchAppAction(component="com.android.settings/.Settings")

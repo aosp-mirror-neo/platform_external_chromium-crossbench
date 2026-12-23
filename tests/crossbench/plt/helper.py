@@ -120,6 +120,14 @@ class BaseMockPlatformTestCase(CrossbenchFakeFsTestCase, metaclass=abc.ABCMeta):
   def test_get_active_tasks(self) -> None:
     self.assertEqual(self.platform.get_active_tasks(), [])
 
+  def test_set_screen_rotation_not_implemented(self) -> None:
+    if self.platform.is_android:
+      return
+    with self.assertRaisesRegex(
+      NotImplementedError, "'set_screen_rotation' is not supported"
+    ):
+      self.platform.set_screen_rotation(90)
+
   def test_screenshot_bytes(self) -> None:
     if not self.platform.is_local:
       return

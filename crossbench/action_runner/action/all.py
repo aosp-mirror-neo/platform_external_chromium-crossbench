@@ -26,6 +26,7 @@ from crossbench.action_runner.action.mouse_move import MouseMoveAction
 from crossbench.action_runner.action.open_devtools import OpenDevToolsAction
 from crossbench.action_runner.action.probe import ProbeAction
 from crossbench.action_runner.action.raw_input import RawInputAction
+from crossbench.action_runner.action.rotate import RotateAction
 from crossbench.action_runner.action.screenshot import ScreenshotAction
 from crossbench.action_runner.action.scroll import ScrollAction
 from crossbench.action_runner.action.start_browser import StartBrowserAction
@@ -70,6 +71,7 @@ ACTIONS_TUPLE: Final[tuple[type[Action], ...]] = (
   MouseMoveAction,
   ProbeAction,
   RawInputAction,
+  RotateAction,
   OpenDevToolsAction,
   ScreenshotAction,
   ScrollAction,

@@ -191,6 +191,15 @@ _ROTATION_0: Final[int] = 0
 _ROTATION_90: Final[int] = 1
 _ROTATION_180: Final[int] = 2
 _ROTATION_270: Final[int] = 3
+_DEGREES_TO_SURFACE_ROTATION: Final[dict[int, int]] = {
+  0: _ROTATION_0,
+  90: _ROTATION_90,
+  180: _ROTATION_180,
+  270: _ROTATION_270,
+}
+_VALID_SURFACE_ROTATIONS: Final[frozenset[str]] = frozenset(
+  str(rot) for rot in _DEGREES_TO_SURFACE_ROTATION.values()
+)
 
 # Settings.System.ACCELEROMETER_ROTATION value for rotation lock.
 _ACCELEROMETER_ROTATION_LOCKED: Final[int] = 0
@@ -1214,6 +1223,8 @@ class AndroidAdbPlatform(
     )
     self._uiautomator_device_root: bool = False
     self._provisioned_account_util_apk: str | pth.LocalPath | None = None
+    self._initial_user_rotation_captured: bool = False
+    self._saved_user_rotation: tuple[str, ...] | None = None
     super().__init__(host_platform)
 
   @property
@@ -2240,15 +2251,13 @@ class AndroidAdbPlatform(
 
   @override
   def teardown(self) -> None:
-    try:
+    with contextlib.ExitStack() as stack:
+      stack.callback(super().teardown)
+      stack.callback(self._cleanup_uiautomator_device)
+      stack.callback(self._restore_screen_rotation)
       if apk_source := self._provisioned_account_util_apk:
         self._provisioned_account_util_apk = None
         self.remove_google_accounts(apk_source)
-    finally:
-      try:
-        self._cleanup_uiautomator_device()
-      finally:
-        super().teardown()
 
   def _is_headless_system_user_mode(self) -> bool:
     if self.adb.sdk_version >= 34:
@@ -2620,6 +2629,43 @@ class AndroidAdbPlatform(
       if package in _SETUP_WIZARD_PACKAGES:
         continue
       self.sh("am", "stack", "remove", task_id, check=False)
+
+  def _capture_initial_screen_rotation(self) -> None:
+    self._initial_user_rotation_captured = True
+    try:
+      output = self.sh_stdout("wm", "user-rotation").strip()
+    except SubprocessError as e:
+      logging.warning("Failed to query initial user-rotation: %s", e)
+      return
+    match output.split():
+      case ["free"]:
+        self._saved_user_rotation = ("free",)
+      case ["lock", rotation] if rotation in _VALID_SURFACE_ROTATIONS:
+        self._saved_user_rotation = ("lock", rotation)
+      case _:
+        logging.warning("Unexpected 'wm user-rotation' output: %r", output)
+
+  def _restore_screen_rotation(self) -> None:
+    saved = self._saved_user_rotation
+    self._saved_user_rotation = None
+    self._initial_user_rotation_captured = False
+    if saved is None:
+      return
+    self.sh("wm", "user-rotation", *saved, check=False)
+
+  @override
+  def set_screen_rotation(self, rotation: int) -> None:
+    surface_rotation = _DEGREES_TO_SURFACE_ROTATION.get(rotation)
+    if surface_rotation is None:
+      raise ValueError(
+        f"Unsupported screen rotation {rotation}; "
+        f"expected one of {tuple(_DEGREES_TO_SURFACE_ROTATION)}."
+      )
+    if not self._initial_user_rotation_captured:
+      self._capture_initial_screen_rotation()
+    # Lock display 0 directly via WindowManager so HSUM secondary users and
+    # desktop-mode displays rotate reliably without accelerometer drift.
+    self.sh("wm", "user-rotation", "lock", str(surface_rotation))
 
   @override
   def get_active_tasks(self) -> list[str]:

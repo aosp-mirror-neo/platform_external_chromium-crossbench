@@ -49,6 +49,7 @@ from crossbench.action_runner.action.position import (
 )
 from crossbench.action_runner.action.probe import ProbeAction
 from crossbench.action_runner.action.raw_input import RawInputAction
+from crossbench.action_runner.action.rotate import RotateAction
 from crossbench.action_runner.action.screenshot import ScreenshotAction
 from crossbench.action_runner.action.scroll import ScrollAction
 from crossbench.action_runner.action.start_browser import StartBrowserAction
@@ -1724,6 +1725,18 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
       LaunchAppAction.parse_dict({"action": "launch_app"})
     with self.assertRaises(ValueError):
       LaunchAppAction.parse_dict({"action": "launch_app", "component": ""})
+
+  def test_parse_rotate(self) -> None:
+    action = RotateAction.parse_dict({"action": "rotate", "rotation": 90})
+    self.assertEqual(action.TYPE, ActionType.ROTATE)
+    self.assertEqual(action.rotation.degrees, 90)
+    action.validate()
+    round_trip = RotateAction.parse_dict(dict(action.to_json()))
+    self.assertEqual(action, round_trip)
+    with self.assertRaises(ValueError):
+      RotateAction.parse_dict({"action": "rotate", "rotation": 45})
+    with self.assertRaises(ValueError):
+      RotateAction.parse_dict({"action": "rotate", "rotation": False})
 
   def test_parse_mouse_move(self) -> None:
     config_dict: dict[str, object] = {

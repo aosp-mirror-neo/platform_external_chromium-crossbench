@@ -1764,6 +1764,11 @@ class Platform(abc.ABC):
       f"'close_all_apps' is not supported on {self.name}"
     )
 
+  def set_screen_rotation(self, rotation: int) -> None:
+    raise NotImplementedError(
+      f"'set_screen_rotation' is not supported on {self.name}"
+    )
+
   def get_active_tasks(self) -> list[str]:
     """Returns user-perceptible application windows or tasks that can be
     interacted with (whether visible, occluded, or minimized/backgrounded),

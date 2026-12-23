@@ -1406,6 +1406,10 @@ class ActionRunner:
         self.run.browser_session.stop_browser()
       self.browser_platform.close_all_apps()
 
+  def rotate(self, action: i_action.RotateAction) -> None:
+    with self.actions(f"Rotate {action.rotation.degrees}", measure=False):
+      self.browser_platform.set_screen_rotation(action.rotation.degrees)
+
   def close_all_tabs(self, action: i_action.CloseAllTabsAction) -> None:
     del action
     with self.actions("CloseAllTabsAction", measure=False):
