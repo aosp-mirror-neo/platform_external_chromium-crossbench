@@ -22,7 +22,7 @@ from crossbench.cli.config.apk_helper import CHROME_APK_HELPER_NAMES
 from crossbench.cli.config.driver import DriverConfig
 from crossbench.cli.config.driver_type import BrowserDriverType
 from crossbench.cli.config.env import ENV_CONFIG_PRESETS, EnvConfig
-from crossbench.cli.config.extension import ExtensionConfig
+from crossbench.cli.config.extension import ExtensionConfig, ExtensionListConfig
 from crossbench.cli.config.network import NetworkConfig
 from crossbench.cli.config.network_speed import NetworkSpeedPreset
 from crossbench.config import ConfigObject, ConfigParser
@@ -574,7 +574,7 @@ class BrowserConfig(ConfigObject):
       default=None,
     )
     parser.add_argument(
-      "extensions", type=ExtensionConfig, is_list=True, default=()
+      "extensions", type=ExtensionListConfig, default=ExtensionListConfig()
     )
     parser.add_argument("apk", type=ApkConfig)
     parser.add_argument(

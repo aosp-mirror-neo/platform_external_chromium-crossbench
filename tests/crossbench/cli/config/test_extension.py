@@ -6,7 +6,10 @@ import argparse
 import pathlib
 import unittest.mock
 
-from crossbench.cli.config.extension import ExtensionConfig
+from crossbench.cli.config.extension import (
+  ExtensionConfig,
+  ExtensionListConfig,
+)
 from tests import test_helper
 from tests.crossbench.cli.config.base import BaseConfigTestCase
 
@@ -165,6 +168,95 @@ class ExtensionConfigTestCase(BaseConfigTestCase):
       RuntimeError, "Unsupported ExtensionConfig type"
     ):
       config.get_unpacked("1.0", tmp_dir, mock_platform)
+
+  def test_to_json(self):
+    crx_file = pathlib.Path("/extension.crx")
+    self.fs.create_file(crx_file, st_size=501)
+    self.assertEqual(ExtensionConfig.parse(crx_file).to_json(), str(crx_file))
+
+    manifest_file = pathlib.Path("/dir/manifest.json")
+    self.fs.create_file(manifest_file, st_size=501)
+    self.assertEqual(
+      ExtensionConfig.parse(manifest_file.parent).to_json(),
+      str(manifest_file.parent),
+    )
+
+    cws_id = "abcdefghijklmnopabcdefghijklmnop"
+    self.assertEqual(ExtensionConfig.parse(cws_id).to_json(), cws_id)
+
+
+class ExtensionListConfigTestCase(BaseConfigTestCase):
+  def test_single_entries(self):
+    crx_file = pathlib.Path("/extension.crx")
+    self.fs.create_file(crx_file, st_size=501)
+    manifest_file = pathlib.Path("/dir/manifest.json")
+    self.fs.create_file(manifest_file, st_size=501)
+    cws_id = "abcdefghijklmnopabcdefghijklmnop"
+
+    self.assertEqual(
+      ExtensionListConfig.parse(str(crx_file)).extensions,
+      (ExtensionConfig(crx=crx_file),),
+    )
+    self.assertEqual(
+      ExtensionListConfig.parse(crx_file).extensions,
+      (ExtensionConfig(crx=crx_file),),
+    )
+    self.assertEqual(
+      ExtensionListConfig.parse(str(manifest_file.parent)).extensions,
+      (ExtensionConfig(unpacked=manifest_file.parent),),
+    )
+    self.assertEqual(
+      ExtensionListConfig.parse(cws_id).extensions,
+      (ExtensionConfig(id=cws_id),),
+    )
+
+  def test_comma_separated_str(self):
+    id_a = "a" * 32
+    id_b = "b" * 32
+    self.assertEqual(
+      ExtensionListConfig.parse(f"{id_a},{id_b}").extensions,
+      (ExtensionConfig(id=id_a), ExtensionConfig(id=id_b)),
+    )
+
+  def test_hjson_file_and_nested_indirection(self):
+    nested_dir = pathlib.Path("/nested/unpacked")
+    self.fs.create_file(nested_dir / "manifest.json", st_size=10)
+    top_dir = pathlib.Path("/top/ext")
+    self.fs.create_file(top_dir / "manifest.json", st_size=10)
+    id_a = "a" * 32
+    id_b = "b" * 32
+
+    list_file = pathlib.Path("/nested/extensions.hjson")
+    self.fs.create_file(list_file, contents=f'["./unpacked", "{id_b}"]\n')
+    ref_file = pathlib.Path("/top/ref.extensions.hjson")
+    self.fs.create_file(ref_file, contents="../nested/extensions.hjson\n")
+
+    self.assertEqual(
+      ExtensionListConfig.parse(str(ref_file)).extensions,
+      (ExtensionConfig(unpacked=nested_dir), ExtensionConfig(id=id_b)),
+    )
+    self.assertEqual(
+      ExtensionListConfig.parse([str(top_dir), id_a, str(ref_file)]).extensions,
+      (
+        ExtensionConfig(unpacked=top_dir),
+        ExtensionConfig(id=id_a),
+        ExtensionConfig(unpacked=nested_dir),
+        ExtensionConfig(id=id_b),
+      ),
+    )
+
+  def test_empty_list(self):
+    self.assertEqual(ExtensionListConfig.parse([]).extensions, ())
+
+  def test_invalid_inputs(self):
+    with self.assertRaises(argparse.ArgumentTypeError):
+      ExtensionListConfig.parse({"unexpected": "dict"})
+    with self.assertRaises(argparse.ArgumentTypeError):
+      ExtensionListConfig.parse("does/not/exist")
+    bad_file = pathlib.Path("/bad.hjson")
+    self.fs.create_file(bad_file, contents='["not_an_id_or_path"]\n')
+    with self.assertRaises(argparse.ArgumentTypeError):
+      ExtensionListConfig.parse(str(bad_file))
 
 
 if __name__ == "__main__":

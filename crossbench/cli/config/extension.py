@@ -9,9 +9,10 @@ import re
 import zipfile
 from typing import TYPE_CHECKING, Final, Self, override
 
+from crossbench import exception
 from crossbench.config import ConfigObject
 from crossbench.helper import url_helper
-from crossbench.parse import PathParser
+from crossbench.parse import ObjectParser, PathParser
 
 if TYPE_CHECKING:
   from crossbench import path as pth
@@ -113,3 +114,84 @@ class ExtensionConfig(ConfigObject):
         zip_ref.extractall(unpacked)
       return unpacked
     raise RuntimeError("Unsupported ExtensionConfig type")
+
+  def to_json(self) -> str:
+    if self.unpacked:
+      return str(self.unpacked)
+    if self.crx:
+      return str(self.crx)
+    if self.id:
+      return self.id
+    raise RuntimeError("Unsupported ExtensionConfig type")
+
+
+@dataclasses.dataclass(frozen=True)
+class ExtensionListConfig(ConfigObject):
+  """Configuration for a list of browser extensions.
+
+  Each entry is parsed as an `ExtensionConfig` (an unpacked extension
+  directory containing `manifest.json`, a `.crx` archive, or a 32-character
+  Chrome Web Store ID). Supported input formats:
+
+  - Single extension:
+      extensions: "./my-extension"
+      extensions: "./my-extension.crx"
+      extensions: "abcdefghijklmnopabcdefghijklmnop"
+  - Comma-separated string:
+      extensions: "./ext-a,abcdefghijklmnopabcdefghijklmnop"
+  - External `.hjson`/`.json` file containing a list of extensions or a
+    path referencing another extension list file (relative paths resolve
+    against the file containing them):
+      extensions: "./extensions.hjson"
+  - List mixing individual extensions and `.hjson`/`.json` list files:
+      extensions: [
+        "./my-extension",
+        "abcdefghijklmnopabcdefghijklmnop",
+        "./more-extensions.hjson",
+      ]
+  """
+
+  VALID_EXTENSIONS = ExtensionConfig.VALID_EXTENSIONS
+  extensions: tuple[ExtensionConfig, ...] = ()
+
+  def to_argument_value(self) -> tuple[ExtensionConfig, ...]:
+    return self.extensions
+
+  @classmethod
+  @override
+  def maybe_valid_path(cls, path: pth.LocalPath) -> pth.LocalPath | None:
+    return ExtensionConfig.maybe_valid_path(path)
+
+  @classmethod
+  @override
+  def parse_path(cls, path: pth.LocalPath, **kwargs) -> Self:
+    cls.expect_no_extra_kwargs(kwargs)
+    return cls((ExtensionConfig.parse_path(path),))
+
+  @classmethod
+  @override
+  def parse_str(cls, value: str) -> Self:
+    if "," in value:
+      return cls.parse(ObjectParser.str_list(value))
+    return cls((ExtensionConfig.parse_str(value),))
+
+  @classmethod
+  @override
+  def parse_dict(cls, config: dict[str, object], **kwargs) -> Self:
+    cls.expect_no_extra_kwargs(kwargs)
+    raise argparse.ArgumentTypeError(
+      f"Cannot parse {cls.__name__} from dict: {config}"
+    )
+
+  @classmethod
+  @override
+  def parse_other(cls, value: object) -> Self:
+    if isinstance(value, ExtensionConfig):
+      return cls((value,))
+    if isinstance(value, (tuple, list)):
+      extensions: list[ExtensionConfig] = []
+      for index, item in enumerate(value):
+        with exception.annotate_argparsing(f"Parsing extensions[{index}]:"):
+          extensions.extend(cls.parse(item).extensions)
+      return cls(tuple(extensions))
+    return super().parse_other(value)
