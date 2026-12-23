@@ -9,7 +9,7 @@
  * subscribe to the model and draw what it holds.
  */
 
-import {cliGsArchives, requiredArchives} from './archive_selection';
+import {cliGsArchives, requiredArchives, usesLiveNetwork} from './archive_selection';
 import {ALLOW_BROWSER_VERSION_DOWNLOAD, browserArgRequiresGcsDownload, buildBrowserSpec, DEFAULT_BROWSER, parseBrowserSpec, supportsVersionDownload} from './browser_spec';
 import {type BenchmarkArchiveRef, type BenchmarkDescriptor} from './catalog';
 import {type ConfigStorage, loadSavedConfig, saveConfig, type SavedRunnerConfig} from './config_store';
@@ -214,8 +214,12 @@ export class RunConfigModel {
 
   /** Archives needed by the current benchmark, story subset, and CLI flags. */
   getRequiredArchives(): BenchmarkArchiveRef[] {
+    const args = this.getBenchmarkArgs();
+    if (usesLiveNetwork(args)) {
+      return [];
+    }
     const merged = [...this.archivesOfSelectedStories()];
-    for (const extra of cliGsArchives(this.getBenchmarkArgs())) {
+    for (const extra of cliGsArchives(args)) {
       if (!merged.some((a) => a.url === extra.url)) {
         merged.push(extra);
       }

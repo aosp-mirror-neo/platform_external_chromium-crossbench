@@ -781,6 +781,7 @@ describe('RecordingsModel', () => {
          const switchedUrls: Array<string|undefined> = [];
          let token = 'wrong-token';
          let switchShouldFail = false;
+         let required = [archive(PARTNER)];
          const cache = new Map<string, CachedRecording>();
          const model = new RecordingsModel(
              {
@@ -788,7 +789,7 @@ describe('RecordingsModel', () => {
                isBenchmarkRunning: () => false,
                setRunProgress: () => {},
                onSignedIn: () => {},
-               requiredArchives: () => [archive(PARTNER)],
+               requiredArchives: () => required,
              },
              {
                getCached: async (url) => cache.get(url) ?? null,
@@ -866,6 +867,17 @@ describe('RecordingsModel', () => {
          expect(model.getAuthError()).not.toBeNull();
          await model.resetForBenchmarkChange();
          expect(model.getAuthError()).toBeNull();
+
+         // Dropping all required archives (e.g. --network=live) clears stale
+         // auth and download errors too.
+         await model.refresh(true);
+         await model.downloadMissing({interactive: true});
+         expect(model.getAuthError()).not.toBeNull();
+         expect(model.getError()).not.toBe('');
+         required = [];
+         await model.refresh();
+         expect(model.getAuthError()).toBeNull();
+         expect(model.getError()).toBe('');
        });
   });
 });

@@ -14,6 +14,76 @@ import {type BenchmarkArchiveRef} from './catalog';
 
 const GS_WPRGO_URL_RE = /gs:\/\/[a-z0-9._-]+\/[^\s"',}]+\.wprgo(?:#\d+)?/gi;
 
+// Other flags sharing `--network`'s `network_config` group in Crossbench.
+const OTHER_NETWORK_FLAGS = new Set([
+  '--network-config',
+  '--local-file-server',
+  '--local-fileserver',
+  '--file-server',
+  '--fileserver',
+  '--wpr',
+  '--web-page-replay',
+]);
+
+/**
+ * Whether a `--network` argument explicitly selects Crossbench's live network
+ * (not `"default"` or `"{}"`, which keep `is_default() == True` and still let
+ * benchmarks such as Web Power use their pre-recorded WPR archives).
+ */
+function isLiveNetworkValue(value: string): boolean {
+  if (value.toLowerCase() === 'live') {
+    return true;
+  }
+  if (!value.startsWith('{')) {
+    return false;
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed !== 'object' || parsed === null ||
+        Array.isArray(parsed)) {
+      return false;
+    }
+    const type = (parsed as Record<string, unknown>)['type'];
+    return typeof type === 'string' && type.toLowerCase() === 'live';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `args` explicitly select Crossbench's live network (for example
+ * `--network=live`, `--network live`, or `--network={"type":"live"}`),
+ * skipping WPR archive replay and its download/sign-in requirement.
+ */
+export function usesLiveNetwork(args: readonly string[]): boolean {
+  let isLive = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') {
+      break;
+    }
+    if (arg === '--network') {
+      const next =
+          i + 1 < args.length && !args[i + 1].startsWith('-') ? args[++i] : '';
+      isLive = isLiveNetworkValue(next);
+      continue;
+    }
+    if (arg.startsWith('--network=')) {
+      isLive = isLiveNetworkValue(arg.slice('--network='.length));
+      continue;
+    }
+    const eqIdx = arg.indexOf('=');
+    const flagName = eqIdx === -1 ? arg : arg.slice(0, eqIdx);
+    if (OTHER_NETWORK_FLAGS.has(flagName)) {
+      isLive = false;
+      if (eqIdx === -1 && i + 1 < args.length && !args[i + 1].startsWith('-')) {
+        i++;
+      }
+    }
+  }
+  return isLive;
+}
+
 /**
  * Returns the archives needed to run `selectedStories`. Pass null when the
  * selection cannot be resolved to story names, such as a pattern; then every

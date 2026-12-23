@@ -357,6 +357,45 @@ describe('Web Runner page', () => {
     expect(byId('run-progress-status').textContent).toBe('Completed');
   });
 
+  it('skips WPR sign-in and archive download when --network=live is set',
+     async () => {
+       const {download} = fakeArchiveStore();
+       const signIn = vi.spyOn(gisAuth, 'signInWithGooglePopup')
+                          .mockResolvedValue(storeSession());
+       gisAuth.clearAllAuthTokens();
+       await startApp();
+       expect(isShown('wpr-access-notice')).toBe(true);
+       expect(isShown('btn-cache-all-archives')).toBe(true);
+
+       const cli = byId<HTMLInputElement>('cli-command-input');
+       cli.value = 'loadline2-phone --browser cdp:chrome --network=live';
+       cli.dispatchEvent(new Event('input'));
+       await settle();
+
+       expect(isShown('wpr-access-notice')).toBe(false);
+       expect(isShown('btn-cache-all-archives')).toBe(false);
+
+       await connectDevice();
+       pressRun();
+       await settle(10);
+
+       expect(signIn).not.toHaveBeenCalled();
+       expect(download).not.toHaveBeenCalled();
+       expect(worker.benchmarkRuns).toEqual([[
+         'loadline2-phone',
+         '--browser',
+         'cdp:chrome',
+         '--network=live',
+       ]]);
+       expect(byId('run-progress-status').textContent).toBe('Completed');
+
+       // Removing --network=live restores the sign-in notice.
+       cli.value = 'loadline2-phone --browser cdp:chrome';
+       cli.dispatchEvent(new Event('input'));
+       await settle();
+       expect(isShown('wpr-access-notice')).toBe(true);
+     });
+
   it('discovers installed browser versions on connect and auto-selects an ' +
          'available channel',
      async () => {

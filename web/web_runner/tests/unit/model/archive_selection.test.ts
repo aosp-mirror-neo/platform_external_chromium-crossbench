@@ -4,7 +4,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {archiveRowBadgeClass, archiveRowLabel, archiveRowState, archiveSectionPresentation, archiveSetKey, cliGsArchives, downloadButtonLabel, requiredArchives} from '../../../src/model/archive_selection';
+import {archiveRowBadgeClass, archiveRowLabel, archiveRowState, archiveSectionPresentation, archiveSetKey, cliGsArchives, downloadButtonLabel, requiredArchives, usesLiveNetwork} from '../../../src/model/archive_selection';
 import {type BenchmarkArchiveRef} from '../../../src/model/catalog';
 
 const SHARED: BenchmarkArchiveRef = {
@@ -61,6 +61,61 @@ describe('cliGsArchives', () => {
       {url: 'gs://my-bucket/path/site.wprgo#12345', label: 'CLI flag'},
       {url: 'gs://other-bucket/second.wprgo', label: 'CLI flag'},
     ]);
+  });
+});
+
+describe('usesLiveNetwork', () => {
+  it('detects explicit live network flags and ignores defaults or WPR', () => {
+    expect(usesLiveNetwork(['web-power', '--network=live'])).toBe(true);
+    expect(usesLiveNetwork(['web-power', '--network', 'live'])).toBe(true);
+    expect(usesLiveNetwork(['web-power', '--network=LIVE'])).toBe(true);
+    expect(usesLiveNetwork([
+      'web-power', '--network={"type":"live"}'
+    ])).toBe(true);
+    expect(usesLiveNetwork([
+      'web-power', '--network={"type":"LIVE","speed":"4G"}'
+    ])).toBe(true);
+
+    // "default" and "{}" keep is_default() true in Crossbench and still allow
+    // benchmark-owned WPR replay.
+    expect(usesLiveNetwork(['web-power', '--network=default'])).toBe(false);
+    expect(usesLiveNetwork(['web-power', '--network={}'])).toBe(false);
+    expect(usesLiveNetwork([
+      'web-power', '--network={"type":"live"'
+    ])).toBe(false);
+    expect(usesLiveNetwork([
+      'web-power', '--network=gs://bucket/live.wprgo'
+    ])).toBe(false);
+    expect(usesLiveNetwork([
+      'web-power', '--network={"type":"wpr","url":"gs://b/a.wprgo"}'
+    ])).toBe(false);
+    expect(usesLiveNetwork(['web-power', '--network'])).toBe(false);
+    expect(usesLiveNetwork(['web-power', '--', '--network=live'])).toBe(false);
+    expect(usesLiveNetwork([
+      'web-power', '--browser-flags=--network=live'
+    ])).toBe(false);
+    expect(usesLiveNetwork(['web-power'])).toBe(false);
+  });
+
+  it('follows the last network flag in the argument list', () => {
+    expect(usesLiveNetwork([
+      'web-power', '--network=live', '--wpr=gs://bucket/a.wprgo'
+    ])).toBe(false);
+    expect(usesLiveNetwork([
+      'web-power', '--network=live', '--wpr', 'gs://bucket/a.wprgo'
+    ])).toBe(false);
+    expect(usesLiveNetwork([
+      'web-power', '--network=live', '--network-config=cfg.hjson'
+    ])).toBe(false);
+    expect(usesLiveNetwork([
+      'web-power', '--network=live', '--local-file-server=/tmp/dir'
+    ])).toBe(false);
+    expect(usesLiveNetwork([
+      'web-power', '--wpr=gs://bucket/a.wprgo', '--network=live'
+    ])).toBe(true);
+    expect(usesLiveNetwork([
+      'web-power', '--network', '--network=live'
+    ])).toBe(true);
   });
 });
 

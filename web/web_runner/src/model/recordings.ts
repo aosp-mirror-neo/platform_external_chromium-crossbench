@@ -263,8 +263,16 @@ export class RecordingsModel {
       return;
     }
     this.activeArchives = merged;
+    if (merged.length === 0) {
+      this.setAuthError(null);
+      this.setError('');
+    }
     await this.rescan();
-    this.scheduleAutoDownload();
+    if (merged.length === 0) {
+      this.cancelAutoDownload();
+    } else {
+      this.scheduleAutoDownload();
+    }
   }
 
   /** Reads the cache again and works out the state of every archive. */

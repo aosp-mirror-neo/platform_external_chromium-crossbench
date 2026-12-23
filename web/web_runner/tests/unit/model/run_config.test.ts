@@ -184,7 +184,30 @@ describe('RunConfigModel command line', () => {
     model.applyCommandLine(
         'loadline2-phone --stories=b --network=gs://other/extra.wprgo');
     expect(urls()).toEqual(['gs://bucket/b.wprgo', 'gs://other/extra.wprgo']);
+
+    model.applyCommandLine('loadline2-phone --network=live');
+    expect(urls()).toEqual([]);
+    model.applyCommandLine('loadline2-phone --network live');
+    expect(urls()).toEqual([]);
+    model.applyCommandLine('loadline2-phone --network=\'{"type":"live"}\'');
+    expect(urls()).toEqual([]);
+    model.applyCommandLine('loadline2-phone --network=default');
+    expect(urls()).toEqual(['gs://bucket/a.wprgo']);
   });
+
+  it('skips benchmark archives when --network is set to live via flagValues',
+     () => {
+       const model = modelWith([makeBenchmarkDescriptor('loadline2-phone', {
+         archives: [{url: 'gs://bucket/a.wprgo', label: 'a'}],
+         flags: [makeFlag('--network', {group: 'Network'})],
+       })]);
+       model.setFlagValue('--network', 'live');
+       expect(model.getRequiredArchives()).toEqual([]);
+       model.setFlagValue('--network', undefined);
+       expect(model.getRequiredArchives().map((a) => a.url)).toEqual([
+         'gs://bucket/a.wprgo',
+       ]);
+     });
 });
 
 describe('RunConfigModel benchmark defaults', () => {
