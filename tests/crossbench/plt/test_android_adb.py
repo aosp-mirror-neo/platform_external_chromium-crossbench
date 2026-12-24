@@ -34,6 +34,7 @@ from crossbench.action_runner.input_events import (
   TouchEvent,
   WaitEvent,
 )
+from crossbench.action_runner.keyboard_layout import W3C_TO_ANDROID_KEYCODE
 from crossbench.action_runner.virtual_device.keyboard import (
   KeyboardVirtualDeviceConfig,
 )
@@ -933,10 +934,115 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     with self.patch_getprop():
       self.platform.inject_input_events("default_keyboard", events)
 
+  def test_inject_input_events_legacy_sdk_keyboard_chords(self) -> None:
+    self.expect_sh("input keycombination KEYCODE_CTRL_LEFT KEYCODE_L")
+    self.expect_sh("input keyboard text hi")
+    self.expect_sh(
+      "input keycombination KEYCODE_CTRL_LEFT KEYCODE_SHIFT_RIGHT KEYCODE_N"
+    )
+    self.expect_sh("input keycombination KEYCODE_CTRL_LEFT KEYCODE_EQUALS")
+    self.expect_sh("input keycombination KEYCODE_CTRL_LEFT KEYCODE_MINUS")
+    self.expect_sh("input keyboard text a")
+    self.expect_sh("input keyevent KEYCODE_META_LEFT")
+    self.expect_sh("input keycombination KEYCODE_SHIFT_LEFT KEYCODE_TAB")
+    self.expect_sh("input keyboard text B")
+    events = (
+      KeyEvent("ControlLeft", is_down=True),
+      KeyEvent("KeyL", is_down=True),
+      KeyEvent("KeyL", is_down=False),
+      KeyEvent("ControlLeft", is_down=False),
+      KeyEvent("KeyH", is_down=True),
+      KeyEvent("KeyH", is_down=False),
+      KeyEvent("KeyI", is_down=True),
+      KeyEvent("KeyI", is_down=False),
+      KeyEvent("ControlLeft", is_down=True),
+      KeyEvent("ShiftRight", is_down=True),
+      KeyEvent("KeyN", is_down=True),
+      KeyEvent("KeyN", is_down=False),
+      KeyEvent("ShiftRight", is_down=False),
+      KeyEvent("ControlLeft", is_down=False),
+      KeyEvent("ControlLeft", is_down=True),
+      KeyEvent("Equal", is_down=True),
+      KeyEvent("Equal", is_down=False),
+      WaitEvent(dt.timedelta(milliseconds=500)),
+      KeyEvent("Minus", is_down=True),
+      KeyEvent("Minus", is_down=False),
+      KeyEvent("ControlLeft", is_down=False),
+      KeyEvent("KeyA", is_down=True),
+      KeyEvent("KeyA", is_down=False),
+      KeyEvent("MetaLeft", is_down=True),
+      WaitEvent(dt.timedelta(milliseconds=50)),
+      KeyEvent("MetaLeft", is_down=False),
+      KeyEvent("ShiftLeft", is_down=True),
+      KeyEvent("Tab", is_down=True),
+      KeyEvent("Tab", is_down=False),
+      KeyEvent("ShiftLeft", is_down=False),
+      KeyEvent("ShiftLeft", is_down=True),
+      KeyEvent("ShiftRight", is_down=True),
+      KeyEvent("ShiftLeft", is_down=False),
+      KeyEvent("KeyB", is_down=True),
+      KeyEvent("KeyB", is_down=False),
+      KeyEvent("ShiftRight", is_down=False),
+    )
+    with (
+      self.patch_getprop(),
+      mock.patch.object(self.platform, "sleep") as mock_sleep,
+    ):
+      self.platform.inject_input_events("default_keyboard", events)
+    self.assertEqual(
+      mock_sleep.call_args_list,
+      [
+        mock.call(dt.timedelta(milliseconds=500)),
+        mock.call(dt.timedelta(milliseconds=50)),
+      ],
+    )
+
+  def test_inject_input_events_legacy_sdk_keycombination_unsupported(
+    self,
+  ) -> None:
+    events = (
+      KeyEvent("ControlLeft", is_down=True),
+      KeyEvent("KeyL", is_down=True),
+      KeyEvent("KeyL", is_down=False),
+      KeyEvent("ControlLeft", is_down=False),
+    )
+    with self.patch_getprop(32):
+      with self.assertRaisesRegex(NotImplementedError, "SDK 33"):
+        self.platform.inject_input_events("default_keyboard", events)
+
+  def test_w3c_to_android_keycode_covers_all_linux_keys(self) -> None:
+    for w3c_code in W3C_TO_LINUX:
+      self.assertIn(w3c_code, W3C_TO_ANDROID_KEYCODE)
+      mapped = W3C_TO_ANDROID_KEYCODE[w3c_code]
+      self.assertTrue(
+        mapped.startswith("KEYCODE_"),
+        f"Expected KEYCODE_* for {w3c_code!r}, got {mapped!r}",
+      )
+
   def test_inject_input_events_legacy_sdk_unsupported_event(self) -> None:
     with self.patch_getprop():
       with self.assertRaisesRegex(ValueError, "Unsupported InputEvent type"):
         self.platform.inject_input_events("default_keyboard", (InputEvent(),))
+
+  def test_inject_input_events_legacy_sdk_interleaved_raises(self) -> None:
+    events = (
+      KeyEvent("KeyA", is_down=True),
+      TouchEvent(Point(100, 200), is_down=True),
+    )
+    with self.patch_getprop():
+      with self.assertRaisesRegex(
+        ValueError, "Cannot interleave keyboard and touchscreen input events"
+      ):
+        self.platform.inject_input_events("default_keyboard", events)
+
+  def test_inject_input_events_legacy_sdk_wait_only(self) -> None:
+    events = (WaitEvent(dt.timedelta(milliseconds=150)),)
+    with (
+      self.patch_getprop(),
+      mock.patch.object(self.platform, "sleep") as mock_sleep,
+    ):
+      self.platform.inject_input_events("default_keyboard", events)
+    mock_sleep.assert_called_once_with(dt.timedelta(milliseconds=150))
 
   def test_has_root(self):
     self.expect_sh("id", result="uid=2000(shell) gid=2000(shell)")

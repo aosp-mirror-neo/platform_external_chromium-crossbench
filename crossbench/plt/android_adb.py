@@ -41,14 +41,18 @@ from crossbench.action_runner.input_events import (
   DEFAULT_CLICK_DURATION,
   InputEvent,
   KeyEvent,
-  MouseButtonEvent,
-  MouseMoveEvent,
   TouchEvent,
   WaitEvent,
 )
 from crossbench.action_runner.keyboard_layout import (
   REVERSE_US_KEYBOARD_LAYOUT,
   W3C_TO_ANDROID_KEYCODE,
+)
+from crossbench.action_runner.virtual_device.all import (
+  EVENT_DEVICE_TYPES,
+)
+from crossbench.action_runner.virtual_device.virtual_device_type import (
+  VirtualDeviceType,
 )
 from crossbench.benchmarks.loading.point import Point
 from crossbench.browsers.chromium.devtools import DevToolsRemoteClient
@@ -94,9 +98,6 @@ if TYPE_CHECKING:
   from crossbench.action_runner.action.position import UiSelectorConfig
   from crossbench.action_runner.virtual_device.virtual_device_config import (
     VirtualDeviceConfig,
-  )
-  from crossbench.action_runner.virtual_device.virtual_device_type import (
-    VirtualDeviceType,
   )
   from crossbench.cli.config.secrets import GoogleUsernamePassword
   from crossbench.device_config import (
@@ -1199,6 +1200,115 @@ class _AndroidDeviceConfigReader:
     return result
 
 
+class _LegacyAndroidKeyboardInjector:
+  """Fallback keyboard injector using `adb shell input` on Android SDK < 37."""
+
+  MIN_KEYCOMBINATION_SDK_VERSION: Final[int] = 33
+  _SHIFT_KEYS: Final[frozenset[str]] = frozenset(("ShiftLeft", "ShiftRight"))
+  _CHORD_MODIFIER_KEYS: Final[frozenset[str]] = frozenset(
+    (
+      "ControlLeft",
+      "ControlRight",
+      "AltLeft",
+      "AltRight",
+      "MetaLeft",
+      "MetaRight",
+    )
+  )
+  _MODIFIER_KEYS: Final[frozenset[str]] = _SHIFT_KEYS | _CHORD_MODIFIER_KEYS
+
+  def __init__(self, platform: AndroidAdbPlatform) -> None:
+    self._platform: Final[AndroidAdbPlatform] = platform
+    self._text_buffer: list[str] = []
+    self._text_wait: dt.timedelta = dt.timedelta()
+    # Maps held modifier W3C key_code -> whether consumed by a key press.
+    self._held_modifiers: dict[str, bool] = {}
+
+  def inject(self, events: Sequence[InputEvent]) -> None:
+    for event in events:
+      if isinstance(event, WaitEvent):
+        if self._text_buffer:
+          self._text_wait += event.duration
+        else:
+          self._platform.sleep(event.duration)
+        continue
+      assert isinstance(event, KeyEvent)
+      self._handle_key(event)
+    self._flush_text()
+
+  def _handle_key(self, event: KeyEvent) -> None:
+    if event.key_code in self._MODIFIER_KEYS:
+      self._handle_modifier_key(event)
+      return
+    if not event.is_down:
+      return
+    has_chord_mod = any(
+      key in self._CHORD_MODIFIER_KEYS for key in self._held_modifiers
+    )
+    has_shift = any(key in self._SHIFT_KEYS for key in self._held_modifiers)
+    if not has_chord_mod and (
+      char := REVERSE_US_KEYBOARD_LAYOUT.get((event.key_code, has_shift))
+    ):
+      for mod in self._held_modifiers:
+        self._held_modifiers[mod] = True
+      self._text_buffer.append(char)
+      return
+    self._flush_text()
+    keycode: str = W3C_TO_ANDROID_KEYCODE.get(event.key_code, event.key_code)
+    if self._held_modifiers:
+      for mod in self._held_modifiers:
+        self._held_modifiers[mod] = True
+      combo: list[str] = [
+        W3C_TO_ANDROID_KEYCODE.get(mod, mod) for mod in self._held_modifiers
+      ]
+      combo.append(keycode)
+      self._emit_keycombination(combo)
+      return
+    self._platform.sh("input", "keyevent", keycode)
+
+  def _handle_modifier_key(self, event: KeyEvent) -> None:
+    if event.is_down:
+      if event.key_code in self._CHORD_MODIFIER_KEYS:
+        self._flush_text()
+      self._held_modifiers.setdefault(event.key_code, False)
+      return
+    was_used = self._held_modifiers.pop(event.key_code, True)
+    if not was_used and event.key_code in self._CHORD_MODIFIER_KEYS:
+      keycode: str = W3C_TO_ANDROID_KEYCODE.get(event.key_code, event.key_code)
+      self._platform.sh("input", "keyevent", keycode)
+
+  def _emit_keycombination(self, combo: Sequence[str]) -> None:
+    sdk = self._platform.adb.sdk_version
+    if sdk < self.MIN_KEYCOMBINATION_SDK_VERSION:
+      raise NotImplementedError(
+        f"Keyboard chord injection via 'input keycombination' requires "
+        f"Android SDK {self.MIN_KEYCOMBINATION_SDK_VERSION}+ (got SDK {sdk})."
+      )
+    self._platform.sh("input", "keycombination", *combo)
+
+  def _flush_text(self) -> None:
+    if not self._text_buffer:
+      return
+    text = "".join(self._text_buffer)
+    duration = self._text_wait
+    self._text_buffer.clear()
+    self._text_wait = dt.timedelta()
+    if duration <= dt.timedelta():
+      self._input_text(text)
+      return
+    character_delay_s: float = (duration / len(text)).total_seconds()
+    character_expected_end_time: float = time.time()
+    for char in text:
+      character_expected_end_time += character_delay_s
+      self._input_text(char)
+      expected_end_delta: float = character_expected_end_time - time.time()
+      if expected_end_delta > 0:
+        self._platform.sleep(expected_end_delta)
+
+  def _input_text(self, text: str) -> None:
+    self._platform.sh("input", "keyboard", "text", text.replace(" ", "%s"))
+
+
 class AndroidAdbPlatform(
   EvemuPlatformMixin,
   LinuxKernelPlatformMixin,
@@ -1286,7 +1396,6 @@ class AndroidAdbPlatform(
       **ANDROID_KEYCODE_TO_LINUX,
     }
   )
-  _SHIFT_KEYS: Final[frozenset[str]] = frozenset(("ShiftLeft", "ShiftRight"))
   # Android's uinput (EvemuParser) remains in its header parsing state and does
   # not register the virtual device with /dev/uinput until it receives the
   # first 'E:' event line indicating the device descriptor section is complete.
@@ -1328,64 +1437,64 @@ class AndroidAdbPlatform(
       return
     super().inject_input_events(device_name, events)
 
-  def _legacy_inject_input_events(self, events: Iterable[InputEvent]) -> None:
-    text_buffer: list[str] = []
-    touch_events: list[TouchEvent] = []
-    shift_down: bool = False
-    touch_wait: dt.timedelta = dt.timedelta()
-    text_wait: dt.timedelta = dt.timedelta()
+  @staticmethod
+  def _legacy_infer_device_type(
+    events: Sequence[InputEvent],
+  ) -> VirtualDeviceType | None:
+    device_type: VirtualDeviceType | None = None
     for event in events:
       if isinstance(event, WaitEvent):
-        if touch_events:
-          touch_wait += event.duration
-        elif text_buffer:
-          text_wait += event.duration
-        else:
+        continue
+      event_device_type = EVENT_DEVICE_TYPES.get(type(event))
+      if event_device_type is None:
+        raise ValueError(f"Unsupported InputEvent type: {type(event)}")
+      if device_type is not None and event_device_type != device_type:
+        raise ValueError(
+          f"Cannot interleave {device_type.value} and "
+          f"{event_device_type.value} input events."
+        )
+      device_type = event_device_type
+    return device_type
+
+  def _legacy_inject_input_events(self, events: Iterable[InputEvent]) -> None:
+    event_list = tuple(events)
+    device_type = self._legacy_infer_device_type(event_list)
+    match device_type:
+      case None:
+        for event in event_list:
+          assert isinstance(event, WaitEvent)
           self.sleep(event.duration)
-      elif isinstance(event, TouchEvent):
-        touch_events.append(event)
-        if not event.is_down:
-          self._legacy_inject_touch_events(touch_events, touch_wait)
-          touch_events.clear()
-          touch_wait = dt.timedelta()
-      elif isinstance(event, (MouseButtonEvent, MouseMoveEvent)):
+      case VirtualDeviceType.MOUSE:
         raise NotImplementedError(
           self._uinput_unsupported_msg(
             "Mouse input injection is not supported."
           )
         )
-      elif isinstance(event, KeyEvent):
-        shift_down, text_wait = self._legacy_inject_key_event(
-          event, text_buffer, shift_down, text_wait
-        )
-      else:
-        raise ValueError(f"Unsupported InputEvent type: {type(event)}")
+      case VirtualDeviceType.TOUCHSCREEN:
+        self._legacy_inject_touch_sequence(event_list)
+      case VirtualDeviceType.KEYBOARD:
+        _LegacyAndroidKeyboardInjector(self).inject(event_list)
+      case _:
+        raise ValueError(f"Unsupported virtual device type: {device_type}")
+
+  def _legacy_inject_touch_sequence(self, events: Sequence[InputEvent]) -> None:
+    touch_events: list[TouchEvent] = []
+    touch_wait: dt.timedelta = dt.timedelta()
+    for event in events:
+      if isinstance(event, WaitEvent):
+        if touch_events:
+          touch_wait += event.duration
+        else:
+          self.sleep(event.duration)
+        continue
+      assert isinstance(event, TouchEvent)
+      touch_events.append(event)
+      if not event.is_down:
+        self._legacy_inject_touch_events(touch_events, touch_wait)
+        touch_events.clear()
+        touch_wait = dt.timedelta()
     if touch_events:
       self._legacy_inject_touch_events(touch_events, touch_wait)
-    if text_buffer:
-      self._legacy_type_text("".join(text_buffer), text_wait)
-
-  def _legacy_inject_key_event(
-    self,
-    event: KeyEvent,
-    text_buffer: list[str],
-    shift_down: bool,
-    total_wait: dt.timedelta,
-  ) -> tuple[bool, dt.timedelta]:
-    if event.key_code in self._SHIFT_KEYS:
-      return event.is_down, total_wait
-    if not event.is_down:
-      return shift_down, total_wait
-    if char := REVERSE_US_KEYBOARD_LAYOUT.get((event.key_code, shift_down)):
-      text_buffer.append(char)
-      return shift_down, total_wait
-    if text_buffer:
-      self._legacy_type_text("".join(text_buffer), total_wait)
-      text_buffer.clear()
-      total_wait = dt.timedelta()
-    keycode: str = W3C_TO_ANDROID_KEYCODE.get(event.key_code, event.key_code)
-    self.sh("input", "keyevent", keycode)
-    return shift_down, total_wait
 
   def _legacy_inject_touch_events(
     self, touch_events: Sequence[TouchEvent], duration: dt.timedelta
@@ -1412,22 +1521,6 @@ class AndroidAdbPlatform(
       str(end.y),
       str(duration_millis),
     )
-
-  def _legacy_type_text(self, text: str, duration: dt.timedelta) -> None:
-    if duration <= dt.timedelta():
-      self._legacy_input_text(text)
-      return
-    character_delay_s: float = (duration / len(text)).total_seconds()
-    character_expected_end_time: float = time.time()
-    for char in text:
-      character_expected_end_time += character_delay_s
-      self._legacy_input_text(char)
-      expected_end_delta: float = character_expected_end_time - time.time()
-      if expected_end_delta > 0:
-        self.sleep(expected_end_delta)
-
-  def _legacy_input_text(self, text: str) -> None:
-    self.sh("input", "keyboard", "text", text.replace(" ", "%s"))
 
   @override
   def _execute_evemu_script(self, device_name: str, script: str) -> None:

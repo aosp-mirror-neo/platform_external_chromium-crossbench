@@ -106,16 +106,26 @@ REVERSE_US_KEYBOARD_LAYOUT: Final[immutabledict[tuple[str, bool], str]] = (
   _build_reverse_us_keyboard_layout()
 )
 
-# Maps non-character W3C KeyboardEvent.code values to Android keyevent names for
-# the legacy `adb shell input keyevent` fallback on Android SDK < 37.
-W3C_TO_ANDROID_KEYCODE: Final[immutabledict[str, str]] = immutabledict(
-  {
+
+def _build_w3c_to_android_keycode() -> immutabledict[str, str]:
+  mapping: dict[str, str] = {
     "Enter": "KEYCODE_ENTER",
     "Tab": "KEYCODE_TAB",
     "Space": "KEYCODE_SPACE",
     "Backspace": "KEYCODE_DEL",
     "Delete": "KEYCODE_FORWARD_DEL",
     "Escape": "KEYCODE_ESCAPE",
+    "Minus": "KEYCODE_MINUS",
+    "Equal": "KEYCODE_EQUALS",
+    "BracketLeft": "KEYCODE_LEFT_BRACKET",
+    "BracketRight": "KEYCODE_RIGHT_BRACKET",
+    "Backslash": "KEYCODE_BACKSLASH",
+    "Semicolon": "KEYCODE_SEMICOLON",
+    "Quote": "KEYCODE_APOSTROPHE",
+    "Backquote": "KEYCODE_GRAVE",
+    "Comma": "KEYCODE_COMMA",
+    "Period": "KEYCODE_PERIOD",
+    "Slash": "KEYCODE_SLASH",
     "ArrowUp": "KEYCODE_DPAD_UP",
     "ArrowDown": "KEYCODE_DPAD_DOWN",
     "ArrowLeft": "KEYCODE_DPAD_LEFT",
@@ -145,4 +155,16 @@ W3C_TO_ANDROID_KEYCODE: Final[immutabledict[str, str]] = immutabledict(
     "F11": "KEYCODE_F11",
     "F12": "KEYCODE_F12",
   }
+  for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+    mapping[f"Key{char}"] = f"KEYCODE_{char}"
+  for digit in "0123456789":
+    mapping[f"Digit{digit}"] = f"KEYCODE_{digit}"
+  return immutabledict(mapping)
+
+
+# Maps W3C KeyboardEvent.code values to Android keyevent names for the legacy
+# `adb shell input keyevent` and `input keycombination` fallback on Android
+# SDK < 37.
+W3C_TO_ANDROID_KEYCODE: Final[immutabledict[str, str]] = (
+  _build_w3c_to_android_keycode()
 )
