@@ -1752,6 +1752,67 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
       [ProcessMeminfo(42, "com.android.chrome", 100, 200, 30)],
     )
 
+  def _package_dump_with_empty_entry(self) -> bytes:
+    proto_dump = activitymanagerservice_pb2.MemInfoDumpProto()
+    app_proc = proto_dump.app_processes.add()
+    app_proc.process_memory.pid = 42
+    app_proc.process_memory.process_name = "com.android.chrome"
+    app_proc.process_memory.total_heap.mem_info.total_pss_kb = 100
+    app_proc.process_memory.total_heap.mem_info.total_rss_kb = 200
+    app_proc.process_memory.total_heap.mem_info.dirty_swap_pss_kb = 30
+    proto_dump.app_processes.add()
+    return proto_dump.SerializeToString()
+
+  def test_process_meminfo_native_only_sandboxed_process(self) -> None:
+    sandboxed_process = (
+      "com.android.chrome:sandboxed_process0:org.chromium."
+      "content.app.NativeOnlySandboxedProcessService0:7"
+    )
+    system_dump = activitymanagerservice_pb2.MemInfoDumpProto()
+    for pid, label in (
+      (42, "com.android.chrome"),
+      (43, sandboxed_process),
+      (44, "com.android.chrome_zygote_native"),
+      (45, "com.android.chrome.beta:sandboxed_process0"),
+      (46, "com.android.systemui"),
+    ):
+      system_dump.total_pss_by_process.add(
+        tag="proc",
+        label=label,
+        id=pid,
+        is_proc=True,
+        pss_kb=pid * 10,
+        rss_kb=pid * 20,
+        swap_pss_kb=pid,
+      )
+    self.expect_sh(
+      "dumpsys -T 10000 meminfo --proto --package com.android.chrome",
+      result=self._package_dump_with_empty_entry(),
+    )
+    self.expect_sh(
+      "dumpsys -T 10000 meminfo --proto",
+      result=system_dump.SerializeToString(),
+    )
+    self.assertSequenceEqual(
+      self.platform.process_meminfo("com.android.chrome"),
+      [
+        ProcessMeminfo(42, "com.android.chrome", 100, 200, 30),
+        ProcessMeminfo(43, sandboxed_process, 430, 860, 43),
+      ],
+    )
+
+  def test_process_meminfo_system_dump_timeout(self) -> None:
+    self.expect_sh(
+      "dumpsys -T 10000 meminfo --proto --package com.android.chrome",
+      result=self._package_dump_with_empty_entry(),
+    )
+    self.expect_sh(
+      "dumpsys -T 10000 meminfo --proto",
+      result=DUMPSYS_MEMINFO_TIMEOUT_OUTPUT,
+    )
+    with self.assertRaises(TimeoutError):
+      self.platform.process_meminfo("com.android.chrome")
+
   def test_process_meminfo_to_json_omits_unset_fields(self) -> None:
     minimal = ProcessMeminfo(1, "com.android.chrome", 10, 20, 30)
     self.assertDictEqual(
@@ -1797,6 +1858,7 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
       self.platform.path("/data/misc/perfetto-configs/lbl.txtpb"),
       missing_ok=True,
     )
+
   def test_process_meminfo_timeout(self):
     self.expect_sh(
       "dumpsys -T 10000 meminfo --proto --package com.android.chrome",

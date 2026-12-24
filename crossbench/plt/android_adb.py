@@ -1883,17 +1883,14 @@ class AndroidAdbPlatform(
     process_name: str,
     timeout: dt.timedelta = dt.timedelta(seconds=10),
   ) -> list[ProcessMeminfo]:
-    timeout_ms = int(timeout / dt.timedelta(milliseconds=1))
-    meminfo_output: bytes = self.adb.dumpsys_bytes(
-      "-T", str(timeout_ms), "meminfo", "--proto", "--package", process_name
-    )
-    if self._DUMPSYS_TIMEOUT_RE.search(meminfo_output):
-      raise TimeoutError("dumpsys meminfo timed out")
-    proto_dump = activitymanagerservice_pb2.MemInfoDumpProto()
-    proto_dump.ParseFromString(meminfo_output)
+    proto_dump = self._dumpsys_meminfo_proto(timeout, "--package", process_name)
     meminfos: list[ProcessMeminfo] = []
+    has_empty_entries = False
     for app_process in proto_dump.app_processes:
       process_memory = app_process.process_memory
+      if not process_memory.pid:
+        has_empty_entries = True
+        continue
       mem_info = process_memory.total_heap.mem_info
       has_summary = process_memory.HasField("app_summary")
       summary = process_memory.app_summary
@@ -1930,7 +1927,50 @@ class AndroidAdbPlatform(
           local_binder_object_count=binder_count,
         )
       )
+    if has_empty_entries:
+      # Chrome's native-only sandboxed processes don't implement the per-app
+      # dump, and are reported as empty entries.
+      known_pids = {meminfo.pid for meminfo in meminfos}
+      meminfos.extend(
+        meminfo
+        for meminfo in self._process_meminfo_totals(process_name, timeout)
+        if meminfo.pid not in known_pids
+      )
     return meminfos
+
+  def _process_meminfo_totals(
+    self, process_name: str, timeout: dt.timedelta
+  ) -> Iterator[ProcessMeminfo]:
+    """Yields the totals of a package's processes from the system-wide dump.
+
+    ActivityManager measures these itself, so they don't depend on the process
+    answering a dump request, but have no per-heap breakdown.
+    """
+    proto_dump = self._dumpsys_meminfo_proto(timeout)
+    for item in proto_dump.total_pss_by_process:
+      if item.label == process_name or item.label.startswith(
+        f"{process_name}:"
+      ):
+        yield ProcessMeminfo(
+          pid=item.id,
+          name=item.label,
+          pss_total=item.pss_kb,
+          rss_total=item.rss_kb,
+          swap_total=item.swap_pss_kb,
+        )
+
+  def _dumpsys_meminfo_proto(
+    self, timeout: dt.timedelta, *args: str
+  ) -> activitymanagerservice_pb2.MemInfoDumpProto:
+    timeout_ms = int(timeout / dt.timedelta(milliseconds=1))
+    meminfo_output: bytes = self.adb.dumpsys_bytes(
+      "-T", str(timeout_ms), "meminfo", "--proto", *args
+    )
+    if self._DUMPSYS_TIMEOUT_RE.search(meminfo_output):
+      raise TimeoutError("dumpsys meminfo timed out")
+    proto_dump = activitymanagerservice_pb2.MemInfoDumpProto()
+    proto_dump.ParseFromString(meminfo_output)
+    return proto_dump
 
   _DUMPSYS_SYSTEM_TOTAL_FREE_RE: Final[re.Pattern] = re.compile(
     rb"Total RAM: +(?P<total_ram_kb>[0-9][,0-9]*)K.*"
