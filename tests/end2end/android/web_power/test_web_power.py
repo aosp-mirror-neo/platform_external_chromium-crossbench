@@ -18,7 +18,10 @@ from typing import TYPE_CHECKING, Final, Sequence
 import pytest
 
 from crossbench import path as pth
-from crossbench.benchmarks.web_power.base import WebPowerBenchmarkBase
+from crossbench.benchmarks.web_power.base import (
+  WebPowerBenchmarkBase,
+  WebPowerVersion,
+)
 from crossbench.cli.cli import CrossBenchCLI
 from crossbench.parse import NumberParser
 from tests import test_helper
@@ -164,6 +167,7 @@ def _verify_power_scores(
 @pytest.mark.parametrize(
   "subcommand,extra_args,expected_stories",
   [
+    # Exercise the default version across all canonical stories.
     (
       "web-power",
       [],
@@ -175,6 +179,19 @@ def _verify_power_scores(
         ),
         "web-power-media-playback-youtube",
       ],
+    ),
+    # Exercise every selectable version explicitly on the two scenarios whose
+    # defaults differ across versions; idle and page-load are unchanged.
+    *(
+      (
+        "web-power",
+        [
+          f"--web-power-version={version.value}",
+          "--stories=media-playback-youtube,scroll-cnn",
+        ],
+        ["web-power-media-playback-youtube", "web-power-scroll-cnn"],
+      )
+      for version in WebPowerVersion
     ),
     (
       "web-power-media-playback",
