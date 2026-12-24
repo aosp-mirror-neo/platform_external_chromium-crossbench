@@ -46,9 +46,18 @@ class LocalFileNetworkTestCase(BaseCrossbenchTestCase):
     self.assertEqual(network.host, "localhost")
     self.assertEqual(network.http_port, 8000)
     self.assertIsNone(network.https_port)
+    self.assertEqual(
+      dict(network.extra_headers),
+      {
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "require-corp",
+        "Cache-Control": "max-age=3600",
+      },
+    )
     self.assertIn("LOCAL(path=/foo/bar", str(network))
     self.assertIn("Cross-Origin-Opener-Policy", str(network))
     self.assertIn("Cross-Origin-Embedder-Policy", str(network))
+    self.assertIn("Cache-Control", str(network))
 
   def test_custom_url(self):
     network = LocalFileNetwork(
@@ -99,7 +108,7 @@ class LocalFileNetworkTestCase(BaseCrossbenchTestCase):
     headers_file = self.server_dir / "HEADERS"
     self.fs.create_file(
       headers_file,
-      contents="X-Custom-One: value1\nCache-Control: max-age=3600\n",
+      contents="X-Custom-One: value1\nCache-Control: no-store\n",
     )
     self.fs.create_file(
       self.server_dir / "HEADERS.txt", contents="X-Ignored: value2\n"
@@ -109,7 +118,7 @@ class LocalFileNetworkTestCase(BaseCrossbenchTestCase):
       dict(network.extra_headers),
       {
         "X-Custom-One": "value1",
-        "Cache-Control": "max-age=3600",
+        "Cache-Control": "no-store",
       },
     )
     self.assertIn("X-Custom-One", str(network))

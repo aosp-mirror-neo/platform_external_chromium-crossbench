@@ -56,13 +56,17 @@ _CONFLICTING_EXTRA_HEADERS: Final[frozenset[str]] = frozenset(
   )
 )
 
-# Enable cross original isolation for high-precision timers.
-# This can be easily override by profiling a custom HEADER.txt file in the
-# served directory.
+# Enable cross-origin isolation for high-precision timers and explicit caching
+# (matching chromium-workloads.web.app) so freshly unpacked static benchmarks
+# do not fall back to RFC 9110 heuristic freshness and trigger HTTP 304
+# revalidations mid-run.
+# This can be overridden by providing a custom HEADERS or HEADERS.txt file in
+# the served directory.
 _DEFAULT_HEADERS: Final[immutabledict[str, str]] = immutabledict(
   {
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Embedder-Policy": "require-corp",
+    "Cache-Control": "max-age=3600",
   }
 )
 
