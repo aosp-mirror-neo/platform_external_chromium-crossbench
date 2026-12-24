@@ -2740,10 +2740,18 @@ class AndroidAdbPlatform(
     return tasks
 
   @override
-  def launch_app(self, component: str) -> None:
+  def launch_app(
+    self,
+    component: str,
+    *,
+    url: str | None = None,
+  ) -> None:
     # -W: wait for the activity launch to complete before returning.
     # -n: specify the explicit component name (e.g. "<package>/<activity>").
-    self.sh("am", "start", "-W", "-n", component)
+    cmd: list[str] = ["am", "start", "-W", "-n", component]
+    if url:
+      cmd.extend(("-a", "android.intent.action.VIEW", "-d", url))
+    self.sh(*cmd)
 
   @override
   def close_app(self, package: str) -> None:

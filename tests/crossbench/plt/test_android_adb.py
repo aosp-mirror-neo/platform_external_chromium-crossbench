@@ -2126,6 +2126,14 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     self.expect_sh("am start -W -n com.android.settings/.Settings")
     self.platform.launch_app("com.android.settings/.Settings")
 
+  def test_launch_app_with_url(self) -> None:
+    component = "com.android.chrome/com.google.android.apps.chrome.Main"
+    self.expect_sh(
+      f"am start -W -n {component} -a android.intent.action.VIEW "
+      "-d https://example.com"
+    )
+    self.platform.launch_app(component, url="https://example.com")
+
   def test_set_screen_rotation(self) -> None:
     with self.assertRaises(ValueError):
       self.platform.set_screen_rotation(45)
@@ -2151,7 +2159,6 @@ class AndroidAdbMockPlatformTest(BaseAndroidAdbMockPlatformTestCase):
     self.expect_sh("wm user-rotation lock 1")
     self.platform.set_screen_rotation(90)
     self.platform.teardown()
-
   def test_close_app(self) -> None:
     proto_out = self._create_activities_proto(
       (101, 1, "com.android.settings/.Settings"),

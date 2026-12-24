@@ -1393,7 +1393,7 @@ class ActionRunner:
 
   def launch_app(self, action: i_action.LaunchAppAction) -> None:
     with self.actions(f"LaunchApp {action.component}", measure=False):
-      self.browser_platform.launch_app(action.component)
+      self.browser_platform.launch_app(action.component, url=action.url)
 
   def close_app(self, action: i_action.CloseAppAction) -> None:
     with self.actions(f"CloseApp {action.package}", measure=False):

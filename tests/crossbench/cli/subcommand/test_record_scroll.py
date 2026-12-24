@@ -34,9 +34,10 @@ class _FakeIOSPlatform:
   def launch_app(
     self,
     component: str,
-    payload_url: str | None = None,
+    *,
+    url: str | None = None,
   ) -> None:
-    self.launched.append((component, payload_url))
+    self.launched.append((component, url))
 
 
 class _FakeRecorderServer:

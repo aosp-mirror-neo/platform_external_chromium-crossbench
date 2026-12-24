@@ -2022,7 +2022,24 @@ class ActionRunnerInputTestCase(ActionRunnerTestCase):
       self.action_runner.browser_platform, "launch_app"
     ) as mock_launch_app:
       self.run_action(launch_action)
-    mock_launch_app.assert_called_once_with("com.android.settings/.Settings")
+    mock_launch_app.assert_called_once_with(
+      "com.android.settings/.Settings",
+      url=None,
+    )
+
+  def test_launch_app_with_url(self) -> None:
+    launch_action = LaunchAppAction(
+      component="com.android.chrome/com.google.android.apps.chrome.Main",
+      url="https://example.com",
+    )
+    with mock.patch.object(
+      self.action_runner.browser_platform, "launch_app"
+    ) as mock_launch_app:
+      self.run_action(launch_action)
+    mock_launch_app.assert_called_once_with(
+      "com.android.chrome/com.google.android.apps.chrome.Main",
+      url="https://example.com",
+    )
 
   def test_rotate(self) -> None:
     rotate_action = RotateAction(rotation=ScreenRotation.DEG_90)

@@ -340,22 +340,23 @@ class IOSPlatform(RemotePlatformMixin, Platform):
     if self.is_simulator:
       self.host_platform.sh("xcrun", "simctl", "openurl", self.udid, url)
       return
-    self.launch_app(bundle_id, payload_url=url)
+    self.launch_app(bundle_id, url=url)
 
   @override
   def launch_app(
     self,
     component: str,
+    *,
+    url: str | None = None,
     env_vars: Mapping[str, str] | None = None,
     terminate_existing: bool = True,
-    payload_url: str | None = None,
   ) -> None:
     if self.is_simulator:
       self._launch_simulator_app(
         component,
         env_vars=env_vars,
         terminate_existing=terminate_existing,
-        payload_url=payload_url,
+        url=url,
       )
       return
     if self._is_device_locked():
@@ -380,8 +381,8 @@ class IOSPlatform(RemotePlatformMixin, Platform):
           json.dumps(dict(env_vars)),
         )
       )
-    if payload_url:
-      cmd.extend(("--payload-url", payload_url))
+    if url:
+      cmd.extend(("--payload-url", url))
     cmd.append(component)
     self.host_platform.sh(*cmd)
 
@@ -409,7 +410,7 @@ class IOSPlatform(RemotePlatformMixin, Platform):
     bundle_id: str,
     env_vars: Mapping[str, str] | None = None,
     terminate_existing: bool = True,
-    payload_url: str | None = None,
+    url: str | None = None,
   ) -> None:
     cmd: ListCmdArgs = ["xcrun", "simctl", "launch"]
     if terminate_existing:
@@ -421,10 +422,8 @@ class IOSPlatform(RemotePlatformMixin, Platform):
       for key, value in env_vars.items():
         env[f"SIMCTL_CHILD_{key}"] = value
     self.host_platform.sh(*cmd, env=env)
-    if payload_url:
-      self.host_platform.sh(
-        "xcrun", "simctl", "openurl", self.udid, payload_url
-      )
+    if url:
+      self.host_platform.sh("xcrun", "simctl", "openurl", self.udid, url)
 
   @override
   def display_resolution(self) -> DisplayResolution:

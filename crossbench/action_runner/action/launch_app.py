@@ -20,12 +20,14 @@ if TYPE_CHECKING:
 class LaunchAppAction(Action):
   """Launches a native application or activity on the target platform.
 
-  Currently supported on Android ADB platforms via `am start -W -n <component>`.
+  Supported on Android ADB platforms (via `am start`) and iOS platforms
+  (via `devicectl` / `simctl`), with an optional URL to open in the app.
   """
 
   TYPE: ClassVar[ActionType] = ActionType.LAUNCH_APP
 
   component: str = ""
+  url: str | None = None
 
   @classmethod
   @override
@@ -37,8 +39,15 @@ class LaunchAppAction(Action):
       aliases=("app", "activity"),
       type=ObjectParser.non_empty_str,
       required=True,
-      help="Application component or activity to launch "
+      help="Application component or bundle ID to launch "
       "(e.g. 'com.android.settings/.Settings').",
+    )
+    parser.add_argument(
+      "url",
+      type=ObjectParser.non_empty_str,
+      required=False,
+      default=None,
+      help="Optional URL to pass to the launched application.",
     )
     return parser
 
@@ -55,4 +64,6 @@ class LaunchAppAction(Action):
   def to_json(self) -> JsonDict:
     details = super().to_json()
     details["component"] = self.component
+    if url := self.url:
+      details["url"] = url
     return details

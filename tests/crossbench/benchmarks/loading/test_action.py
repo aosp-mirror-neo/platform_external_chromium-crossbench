@@ -1726,6 +1726,21 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
     with self.assertRaises(ValueError):
       LaunchAppAction.parse_dict({"action": "launch_app", "component": ""})
 
+  def test_parse_launch_app_with_url(self) -> None:
+    component = "com.android.chrome/com.google.android.apps.chrome.Main"
+    action = LaunchAppAction.parse_dict(
+      {
+        "action": "launch_app",
+        "component": component,
+        "url": "https://example.com",
+      }
+    )
+    self.assertEqual(action.component, component)
+    self.assertEqual(action.url, "https://example.com")
+    action.validate()
+    round_trip = LaunchAppAction.parse_dict(dict(action.to_json()))
+    self.assertEqual(action, round_trip)
+
   def test_parse_rotate(self) -> None:
     action = RotateAction.parse_dict({"action": "rotate", "rotation": 90})
     self.assertEqual(action.TYPE, ActionType.ROTATE)
@@ -1737,7 +1752,6 @@ class ActionTestCase(CrossbenchFakeFsTestCase):
       RotateAction.parse_dict({"action": "rotate", "rotation": 45})
     with self.assertRaises(ValueError):
       RotateAction.parse_dict({"action": "rotate", "rotation": False})
-
   def test_parse_mouse_move(self) -> None:
     config_dict: dict[str, object] = {
       "action": "mouse_move",

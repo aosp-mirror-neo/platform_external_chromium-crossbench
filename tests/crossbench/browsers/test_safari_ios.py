@@ -287,7 +287,7 @@ class SafariIosBrowserTestCase(CrossbenchFakeFsTestCase):
           "JSC_useDFGJIT": "false",
           "__XPC_JSC_useDFGJIT": "false",
         },
-        payload_url="https://example.com",
+        url="https://example.com",
       )
 
   def test_webdriver_ios_env_vars(self) -> None:

@@ -692,7 +692,7 @@ class IOsMockPlatformTestCase(BaseIOsMockPlatformTestCase):
     )
     platform_a.launch_app("com.apple.mobilesafari")
 
-  def test_launch_app_with_env_vars_and_payload_url(self):
+  def test_launch_app_with_env_vars_and_url(self) -> None:
     self.expect_startup_devices(DEVICES_MULTIPLE)
     platform_a = IOSPlatform(self.host_platform, "iPhone Pro")
     self.expect_lock_state("00002222-11AA22BB33DD")
@@ -719,7 +719,7 @@ class IOsMockPlatformTestCase(BaseIOsMockPlatformTestCase):
       "com.apple.mobilesafari",
       env_vars=env_vars,
       terminate_existing=False,
-      payload_url="https://example.com",
+      url="https://example.com",
     )
 
   def test_launch_app_simulator(self):
@@ -747,7 +747,7 @@ class IOsMockPlatformTestCase(BaseIOsMockPlatformTestCase):
     platform_sim.launch_app(
       "com.apple.mobilesafari",
       env_vars={"JSC_useBaselineJIT": "false"},
-      payload_url="https://example.com",
+      url="https://example.com",
     )
 
 

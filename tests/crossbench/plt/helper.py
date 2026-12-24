@@ -128,6 +128,13 @@ class BaseMockPlatformTestCase(CrossbenchFakeFsTestCase, metaclass=abc.ABCMeta):
     ):
       self.platform.set_screen_rotation(90)
 
+  def test_launch_app_not_implemented(self) -> None:
+    if self.platform.is_android or self.platform.is_ios:
+      return
+    with self.assertRaisesRegex(
+      NotImplementedError, "'launch_app' is not supported"
+    ):
+      self.platform.launch_app("com.example/.Main", url="https://example.com")
   def test_screenshot_bytes(self) -> None:
     if not self.platform.is_local:
       return

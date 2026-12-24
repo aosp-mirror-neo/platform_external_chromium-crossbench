@@ -1753,7 +1753,12 @@ class Platform(abc.ABC):
       f"'set_clipboard' is not supported on {self.name}"
     )
 
-  def launch_app(self, component: str) -> None:
+  def launch_app(
+    self,
+    component: str,
+    *,
+    url: str | None = None,
+  ) -> None:
     raise NotImplementedError(f"'launch_app' is not supported on {self.name}")
 
   def close_app(self, package: str) -> None:

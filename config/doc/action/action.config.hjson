@@ -246,6 +246,11 @@
         "action": "launch_app"
         "component": "com.android.settings/.Settings"
       }
+      {
+        "action": "launch_app"
+        "component": "com.android.chrome/com.google.android.apps.chrome.Main"
+        "url": "https://example.com"
+      }
     ]
     "close_app": [
       {

@@ -456,7 +456,7 @@ class SafariWdaIOS(Safari):
       return
     if self._manual:
       self.ios_platform.launch_app(
-        self.BUNDLE_ID, env_vars=self._get_env_vars(), payload_url=url
+        self.BUNDLE_ID, env_vars=self._get_env_vars(), url=url
       )
       return
     self.ios_platform.wda.open_url(url)

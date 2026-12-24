@@ -75,7 +75,7 @@ class TouchScrollRecorder:
     server_host = self._resolve_server_host(ios_platform)
     with self._server_factory(server_host, self._duration) as server:
       logging.info("Opening touch recorder page: %s", server.url)
-      ios_platform.launch_app(SAFARI_BUNDLE_ID, payload_url=server.url)
+      ios_platform.launch_app(SAFARI_BUNDLE_ID, url=server.url)
       try:
         server.wait_until_page_ready(self.PAGE_READY_TIMEOUT)
       except TimeoutError as e:
