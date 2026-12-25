@@ -166,6 +166,8 @@ class ChromiumBased(Browser):
     super().__init__(label, path, settings=settings)
     self._local_extension_tmp_dir: pth.LocalPath | None = None
     self._remote_extension_tmp_dir: pth.AnyPath | None = None
+    # Paths of the unpacked extensions on the browser's platform.
+    self._extension_paths: tuple[pth.AnyPath, ...] = ()
     self._remote_variations_seed_tmp_dir: pth.AnyPath | None = None
     assert isinstance(self._flags, ChromeFlags)
 
@@ -326,6 +328,11 @@ class ChromiumBased(Browser):
     details["js_flags"] = tuple(self.js_flags)
     return details
 
+  def _use_cdp_to_load_extensions(self) -> bool:
+    """Whether the browser loads `_extension_paths` over CDP after startup,
+    instead of using --load-extension."""
+    return False
+
   def _process_extensions(self) -> dict[str, str]:
     assert not self._local_extension_tmp_dir, (
       "Local extension temp dir should be uninitialized, "
@@ -333,7 +340,7 @@ class ChromiumBased(Browser):
     )
     self._local_extension_tmp_dir = pth.LocalPath(self.host_platform.mkdtemp())
 
-    load_extension: list[str] = []
+    load_extension: list[pth.AnyPath] = []
     extension_paths: list[pth.LocalPath] = []
     for extension in self.settings.extensions:
       unpacked = extension.get_unpacked(
@@ -342,7 +349,7 @@ class ChromiumBased(Browser):
         self.host_platform,
       )
       extension_paths.append(unpacked)
-      load_extension.append(str(unpacked))
+      load_extension.append(unpacked)
 
     if self.platform.is_remote:
       # Create a folder to load the extensions from on the remote device.
@@ -361,9 +368,14 @@ class ChromiumBased(Browser):
         remote_path = self._remote_extension_tmp_dir / extension_path.name
         logging.info("Pushing extension to device: %s", extension_path)
         self.platform.push(extension_path, remote_path)
-        load_extension.append(str(remote_path))
-    assert not any("," in e for e in load_extension), "comma in extension path"
-    load_extension_str = ",".join(load_extension)
+        load_extension.append(remote_path)
+    self._extension_paths = tuple(load_extension)
+    if self._use_cdp_to_load_extensions():
+      return {}
+    assert not any("," in str(e) for e in load_extension), (
+      "comma in extension path"
+    )
+    load_extension_str = ",".join(str(e) for e in load_extension)
 
     return {
       "--load-extension": load_extension_str,
@@ -525,6 +537,7 @@ class ChromiumBased(Browser):
     try:
       super().quit()
     finally:
+      self._extension_paths = ()
       if self._local_extension_tmp_dir:
         self.host_platform.rm(self._local_extension_tmp_dir, dir=True)
         self._local_extension_tmp_dir = None

@@ -2,7 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Final, override
 
 import selenium.common.exceptions
 from selenium import webdriver
@@ -25,6 +25,11 @@ if TYPE_CHECKING:
   from selenium.webdriver.chromium.webdriver import ChromiumDriver
 
 
+# Google Chrome ignores --load-extension since M142, even with
+# --disable-features=DisableLoadExtensionCommandLineSwitch.
+_MIN_LOAD_EXTENSION_BLOCKED_MILESTONE: Final[int] = 142
+
+
 class ChromeWebDriver(ChromeBaseMixin, ChromiumBasedWebDriver):
   WEB_DRIVER_OPTIONS = ChromeOptions
   WEB_DRIVER_SERVICE = ChromeService
@@ -35,6 +40,19 @@ class ChromeWebDriver(ChromeBaseMixin, ChromiumBasedWebDriver):
     return (
       super().attributes() & ~BrowserAttributes.CHROMIUM
     ) | BrowserAttributes.CHROME
+
+  @override
+  def _use_cdp_to_load_extensions(self) -> bool:
+    # Webview subclasses ChromeWebDriverAndroid but clears the CHROME attribute.
+    if (
+      not self.attributes().is_chrome
+      or self.is_local_build
+      or self.platform.is_chromeos
+      or self.version.major < _MIN_LOAD_EXTENSION_BLOCKED_MILESTONE
+    ):
+      return False
+    # Chrome for Testing still supports --load-extension.
+    return not self.is_chrome_for_testing
 
   @override
   def _create_driver(

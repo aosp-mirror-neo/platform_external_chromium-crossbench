@@ -24,6 +24,7 @@ from selenium.webdriver.chromium.service import ChromiumService
 from selenium.webdriver.chromium.webdriver import ChromiumDriver
 
 from crossbench.browsers.attributes import BrowserAttributes
+from crossbench.browsers.chromium.devtools import DevToolsInBrowserClient
 from crossbench.browsers.chromium.driver_finder import (
   ChromeDriverFinder,
   DriverNotFoundError,
@@ -66,6 +67,7 @@ _DEFAULT_NTP_URLS: Final[frozenset[str]] = frozenset(
     "edge://newtab/",
   }
 )
+_CDP_TIMEOUT: Final[dt.timedelta] = dt.timedelta(seconds=30)
 type ScriptIdKwargs = dict[str, object]
 
 
@@ -240,6 +242,8 @@ class ChromiumBasedWebDriver(
     self, session: BrowserSessionRunGroup, startup_urls: Sequence[str] = ()
   ) -> None:
     super().start(session, startup_urls=startup_urls)
+    if self._extension_paths and self._use_cdp_to_load_extensions():
+      self._load_extensions_with_cdp(self._extension_paths)
     if startup_urls and not self._supports_startup_url_prefs():
       logging.warning(
         "%s (%s) does not support startup_urls preferences; "
@@ -252,6 +256,28 @@ class ChromiumBasedWebDriver(
         self._open_startup_urls_fallback(startup_urls)
       except selenium.common.exceptions.WebDriverException as e:
         self._handle_startup_error(e)
+
+  def _load_extensions_with_cdp(self, paths: Sequence[pth.AnyPath]) -> None:
+    # The Extensions domain is only available on the browser target, which
+    # ChromeDriver's execute_cdp_cmd can't reach.
+    with DevToolsInBrowserClient().open(self, timeout=_CDP_TIMEOUT) as client:
+      for path in paths:
+        self._load_extension_with_cdp(client, path)
+
+  def _load_extension_with_cdp(
+    self, client: DevToolsInBrowserClient, path: pth.AnyPath
+  ) -> None:
+    logging.info("Loading extension with CDP: %s", path)
+    result = client.send_command("Extensions.loadUnpacked", {"path": str(path)})
+    if not result.success:
+      error = result.response.get("error")
+      message = error.get("message") if isinstance(error, dict) else error
+      raise DriverException(
+        f"Could not load extension {path}: {message}. "
+        f"Chrome {self.version} ignores --load-extension, and loading "
+        "extensions with CDP needs a newer version (M161+ on Android).",
+        self,
+      )
 
   @override
   def _start_driver(

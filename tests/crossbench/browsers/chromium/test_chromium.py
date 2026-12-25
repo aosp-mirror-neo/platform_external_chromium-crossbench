@@ -4,6 +4,7 @@
 import argparse
 import contextlib
 import datetime as dt
+import json
 import pathlib
 import re
 import unittest
@@ -16,7 +17,10 @@ import urllib3
 from crossbench import path as pth
 from crossbench.action_runner.action.enums import WindowTarget
 from crossbench.browsers.browser import Browser
-from crossbench.browsers.chrome.webdriver import ChromeWebDriverAndroid
+from crossbench.browsers.chrome.webdriver import (
+  ChromeWebDriver,
+  ChromeWebDriverAndroid,
+)
 from crossbench.browsers.chromium.base import ChromiumBaseMixin
 from crossbench.browsers.chromium.driver_finder import (
   CftVersionData,
@@ -34,6 +38,9 @@ from crossbench.browsers.chromium_based import helper
 from crossbench.browsers.chromium_based.webdriver import ChromiumBasedWebDriver
 from crossbench.browsers.settings import Settings
 from crossbench.browsers.viewport import Viewport
+from crossbench.browsers.webdriver import DriverException, WebDriverBrowser
+from crossbench.browsers.webview.webview import Webview
+from crossbench.cli.config.extension import ExtensionConfig
 from crossbench.helper.cwd import change_cwd
 from crossbench.plt.base import Platform
 from tests import test_helper
@@ -699,6 +706,162 @@ class ChromiumBasedWebDriverTestCase(unittest.TestCase):
       cache_dir, missing_ok=True, dir=True
     )
     self.assertIsNone(browser._cache_dir)
+
+
+class ChromeCdpExtensionsTestCase(BaseCrossbenchTestCase):
+  EXTENSION = "/extensions/foo"
+
+  def _create_browser(
+    self,
+    version: str = "161.0.8219.15",
+    app_version: str | None = None,
+    browser_cls: type[ChromiumBasedWebDriver] = ChromeWebDriver,
+  ) -> ChromiumBasedWebDriver:
+    path = pth.LocalPath("/usr/bin/browser")
+    if not path.exists():
+      self.fs.create_file(path, st_size=100)
+      self.fs.create_file(f"{self.EXTENSION}/manifest.json", contents="{}")
+    platform = LinuxMockPlatform()
+    platform.app_version = mock.MagicMock(return_value=app_version or version)
+    return browser_cls(
+      "test-label",
+      path=path,
+      settings=Settings(
+        platform=platform,
+        browser_version=version,
+        extensions=(ExtensionConfig(unpacked=pth.LocalPath(self.EXTENSION)),),
+      ),
+    )
+
+  def _start(
+    self, browser: ChromiumBasedWebDriver, responses: list[dict]
+  ) -> tuple[mock.MagicMock, mock.MagicMock]:
+    browser._process_extensions()
+    ws = mock.MagicMock()
+    ws.recv.side_effect = [json.dumps(response) for response in responses]
+    with (
+      mock.patch.object(WebDriverBrowser, "start"),
+      mock.patch.object(
+        ChromiumBasedWebDriver, "ws_endpoint", "ws://localhost/browser"
+      ),
+      mock.patch(
+        "websocket.create_connection", return_value=ws
+      ) as create_connection,
+    ):
+      browser.start(mock.MagicMock())
+    return ws, create_connection
+
+  def test_is_chrome_for_testing(self) -> None:
+    chrome = self._create_browser(app_version="Google Chrome 161.0.8219.15")
+    assert isinstance(chrome, ChromeWebDriver)
+    self.assertFalse(chrome.is_chrome_for_testing)
+
+    cft = self._create_browser(
+      app_version="Google Chrome for Testing 161.0.8219.15"
+    )
+    assert isinstance(cft, ChromeWebDriver)
+    self.assertTrue(cft.is_chrome_for_testing)
+    self.assertTrue(cft.is_chrome_for_testing)
+    assert isinstance(cft.platform.app_version, mock.MagicMock)
+    cft.platform.app_version.assert_called_once_with(cft.path)
+
+  def test_load_extension_flag(self) -> None:
+    flags = {
+      "--load-extension": self.EXTENSION,
+      "--disable-features": "DisableLoadExtensionCommandLineSwitch",
+    }
+    for name, browser, expected in (
+      ("old chrome", self._create_browser("141.0.7390.54"), flags),
+      ("chrome", self._create_browser("142.0.7444.59"), {}),
+      (
+        "chrome for testing",
+        self._create_browser(
+          app_version="Google Chrome for Testing 161.0.8219.15"
+        ),
+        flags,
+      ),
+      ("chromium", self._create_browser(browser_cls=ChromiumWebDriver), flags),
+    ):
+      with self.subTest(name):
+        self.assertDictEqual(browser._process_extensions(), expected)
+
+  def test_load_extension_flag_chromeos(self) -> None:
+    browser = self._create_browser()
+    with mock.patch.object(
+      type(browser.platform), "is_chromeos", new=True, create=True
+    ):
+      self.assertIn("--load-extension", browser._process_extensions())
+
+  def test_load_extension_flag_android(self) -> None:
+    self.fs.create_file(f"{self.EXTENSION}/manifest.json", contents="{}")
+    mock_adb = mock.MagicMock()
+    mock_adb.serial_id = "mock-android"
+    mock_adb.packages.return_value = ["com.android.chrome"]
+    platform = AndroidAdbMockPlatform(
+      host_platform=LinuxMockPlatform(), adb=mock_adb
+    )
+    platform.app_version = mock.MagicMock(return_value="161.0.8219.15")
+    browser = ChromeWebDriverAndroid(
+      "chrome-stable",
+      path=pth.AnyPath("com.android.chrome"),
+      settings=Settings(
+        platform=platform,
+        browser_version="161.0.8219.15",
+        extensions=(ExtensionConfig(unpacked=pth.LocalPath(self.EXTENSION)),),
+      ),
+    )
+    remote_tmp = pth.AnyPosixPath("/data/local/tmp/ext")
+    with (
+      mock.patch.object(platform, "mkdtemp", return_value=remote_tmp),
+      mock.patch.object(platform, "chmod"),
+      mock.patch.object(platform, "push"),
+    ):
+      self.assertDictEqual(browser._process_extensions(), {})
+    self.assertEqual(browser._extension_paths, (remote_tmp / "foo",))
+    with mock.patch.object(
+      ChromeWebDriverAndroid, "attributes", return_value=Webview.attributes()
+    ):
+      self.assertFalse(browser._use_cdp_to_load_extensions())
+
+  def test_load_with_cdp(self) -> None:
+    browser = self._create_browser()
+    ws, create_connection = self._start(
+      browser,
+      [
+        {"method": "Target.targetCreated", "params": {}},
+        {"id": 1, "result": {"id": "abc"}},
+      ],
+    )
+    self.assertEqual(browser._extension_paths, (pth.LocalPath(self.EXTENSION),))
+    create_connection.assert_called_once_with(
+      "ws://localhost/browser", timeout=30.0, suppress_origin=True
+    )
+    self.assertDictEqual(
+      json.loads(ws.send.call_args.args[0]),
+      {
+        "id": 1,
+        "method": "Extensions.loadUnpacked",
+        "params": {"path": self.EXTENSION},
+      },
+    )
+    ws.close.assert_called_once_with()
+
+  def test_load_with_flag_skips_cdp(self) -> None:
+    ws, create_connection = self._start(
+      self._create_browser(browser_cls=ChromiumWebDriver), []
+    )
+    create_connection.assert_not_called()
+    ws.send.assert_not_called()
+
+  def test_load_with_cdp_unsupported(self) -> None:
+    error = {
+      "code": -32601,
+      "message": "'Extensions.loadUnpacked' wasn't found",
+    }
+    with self.assertRaisesRegex(
+      DriverException, "wasn't found.*ignores --load-extension"
+    ):
+      self._start(self._create_browser(), [{"id": 1, "error": error}])
 
 
 class ChromeDriverFinderTestCase(BaseCrossbenchTestCase):

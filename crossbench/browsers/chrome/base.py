@@ -2,9 +2,12 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-from typing import TYPE_CHECKING
+import abc
+import functools
+from typing import TYPE_CHECKING, override
 
 from crossbench.browsers.chrome.version import ChromeVersion
+from crossbench.browsers.chromium_based.chromium_based import ChromiumBased
 
 if TYPE_CHECKING:
   from crossbench import path as pth
@@ -12,8 +15,9 @@ if TYPE_CHECKING:
   from crossbench.browsers.chromium.version import ChromiumVersion
 
 
-class ChromeBaseMixin:
+class ChromeBaseMixin(ChromiumBased, metaclass=abc.ABCMeta):
   @classmethod
+  @override
   def version_cls(cls) -> type[ChromiumVersion]:
     return ChromeVersion
 
@@ -58,5 +62,11 @@ class ChromeBaseMixin:
     )
 
   @classmethod
+  @override
   def type_name(cls) -> str:
     return "chrome"
+
+  @functools.cached_property
+  def is_chrome_for_testing(self) -> bool:
+    raw_version = self.platform.app_version(self.path)
+    return "for testing" in raw_version.lower()

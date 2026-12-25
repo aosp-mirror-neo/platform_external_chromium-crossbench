@@ -18,7 +18,6 @@ from typing import (
 )
 
 import websocket
-from websocket import create_connection
 
 from crossbench.helper import wait
 
@@ -41,25 +40,64 @@ class DevToolsInBrowserClient:
   the browser context.
   """
 
+  def __init__(self) -> None:
+    self._ws: websocket.WebSocket | None = None
+    self._next_id: int = 0
+
+  @contextlib.contextmanager
+  def open(
+    self, browser: Browser, timeout: dt.timedelta | None = None
+  ) -> Iterator[Self]:
+    if self._ws is not None:
+      raise RuntimeError("DevTools is already connected.")
+    timeout_s = timeout.total_seconds() if timeout is not None else None
+    # Omit the Origin header so Chrome accepts the connection without
+    # requiring --remote-allow-origins=*.
+    ws = websocket.create_connection(
+      browser.ws_endpoint,
+      timeout=timeout_s,
+      suppress_origin=True,
+    )
+    with closing(ws):
+      self._ws = ws
+      try:
+        yield self
+      finally:
+        self._ws = None
+
+  def send_command(
+    self, method: str, params: Mapping[str, object] | None = None
+  ) -> DevToolsCommandResult:
+    """Sends a command to the browser target and waits for its response."""
+    if self._ws is None:
+      raise RuntimeError("DevTools is not connected. Cannot send command.")
+    self._next_id += 1
+    message_id = self._next_id
+    command = {
+      "id": message_id,
+      "method": method,
+      "params": dict(params) if params else {},
+    }
+    self._ws.send(json.dumps(command))
+    # Skip unrelated events.
+    while (response := json.loads(self._ws.recv())).get("id") != message_id:
+      pass
+    return DevToolsCommandResult("error" not in response, response)
+
   def open_frontend(self, browser: Browser, panel_name: str) -> None:
-    with closing(create_connection(browser.ws_endpoint)) as ws:
-      ws.send(
-        json.dumps(
-          {
-            "id": 1,  # short lived connection, id can be anything
-            "method": "Target.openDevTools",
-            "params": {
-              "targetId": browser.current_window_id(),
-              "panelId": panel_name,
-            },
-          }
-        )
+    with self.open(browser) as client:
+      _, response = client.send_command(
+        "Target.openDevTools",
+        {
+          "targetId": browser.current_window_id(),
+          "panelId": panel_name,
+        },
       )
-      result = json.loads(ws.recv())
-      if "result" not in result:
-        raise RuntimeError(f"Failed to open DevTools. Response: {result}")
-      if "targetId" not in result["result"]:
-        raise RuntimeError(f"Failed to open DevTools, no targetId: {result}")
+    if "result" not in response:
+      raise RuntimeError(f"Failed to open DevTools. Response: {response}")
+    result = response["result"]
+    if not isinstance(result, dict) or "targetId" not in result:
+      raise RuntimeError(f"Failed to open DevTools, no targetId: {response}")
 
 
 # CDP domains that are only implemented by BrowserDevToolsAgentHost and thus

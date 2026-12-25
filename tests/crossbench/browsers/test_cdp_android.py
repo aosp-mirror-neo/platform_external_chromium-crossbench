@@ -4,7 +4,9 @@
 
 import contextlib
 import datetime as dt
+import json
 import re
+import unittest
 from typing import Any, Iterator, Mapping
 from unittest import mock
 
@@ -15,6 +17,7 @@ from crossbench.browsers.attributes import BrowserAttributes
 from crossbench.browsers.cdp_android import CdpAndroidBrowser
 from crossbench.browsers.chromium.devtools import (
   DevToolsCommandResult,
+  DevToolsInBrowserClient,
   DevToolsRemoteClient,
 )
 from crossbench.browsers.chromium.version import ChromiumVersion
@@ -582,6 +585,108 @@ class DevToolsRemoteClientTest(CrossbenchFakeFsTestCase):
 
     self.assertFalse(success)
     self.assertEqual(response["error"], error)
+
+
+class DevToolsInBrowserClientTest(unittest.TestCase):
+  def setUp(self) -> None:
+    super().setUp()
+    self.browser = mock.Mock()
+    self.browser.ws_endpoint = "ws://localhost/devtools/browser/123"
+    self.browser.current_window_id.return_value = "page-1"
+
+  def test_send_command_reuses_connection_and_skips_events(self) -> None:
+    ws = mock.Mock()
+    ws.recv.side_effect = [
+      json.dumps({"method": "Target.targetCreated", "params": {}}),
+      json.dumps({"id": 1, "result": {"id": "ext-1"}}),
+      json.dumps({"id": 2, "result": {"id": "ext-2"}}),
+    ]
+    with mock.patch(
+      "websocket.create_connection", return_value=ws
+    ) as create_connection:
+      with DevToolsInBrowserClient().open(
+        self.browser, timeout=dt.timedelta(seconds=30)
+      ) as client:
+        first = client.send_command("Browser.getVersion")
+        second = client.send_command(
+          "Extensions.loadUnpacked", {"path": "/tmp/ext"}
+        )
+
+    create_connection.assert_called_once_with(
+      self.browser.ws_endpoint, timeout=30.0, suppress_origin=True
+    )
+    self.assertEqual(
+      [json.loads(call.args[0]) for call in ws.send.call_args_list],
+      [
+        {"id": 1, "method": "Browser.getVersion", "params": {}},
+        {
+          "id": 2,
+          "method": "Extensions.loadUnpacked",
+          "params": {"path": "/tmp/ext"},
+        },
+      ],
+    )
+    self.assertEqual(
+      first, DevToolsCommandResult(True, {"id": 1, "result": {"id": "ext-1"}})
+    )
+    self.assertEqual(
+      second, DevToolsCommandResult(True, {"id": 2, "result": {"id": "ext-2"}})
+    )
+    ws.close.assert_called_once_with()
+
+  def test_send_command_protocol_error(self) -> None:
+    error = {"code": -32601, "message": "'Custom.command' wasn't found"}
+    ws = mock.Mock()
+    ws.recv.return_value = json.dumps({"id": 1, "error": error})
+    with mock.patch("websocket.create_connection", return_value=ws):
+      with DevToolsInBrowserClient().open(self.browser) as client:
+        success, response = client.send_command("Custom.command")
+
+    self.assertFalse(success)
+    self.assertEqual(response["error"], error)
+
+  def test_send_command_not_connected(self) -> None:
+    client = DevToolsInBrowserClient()
+    with self.assertRaisesRegex(RuntimeError, "not connected"):
+      client.send_command("Browser.getVersion")
+
+  def test_open_already_connected(self) -> None:
+    ws = mock.Mock()
+    with mock.patch("websocket.create_connection", return_value=ws):
+      with DevToolsInBrowserClient().open(self.browser) as client:
+        with self.assertRaisesRegex(RuntimeError, "already connected"):
+          with client.open(self.browser):
+            pass
+
+  def test_open_frontend(self) -> None:
+    ws = mock.Mock()
+    ws.recv.return_value = json.dumps(
+      {"id": 1, "result": {"targetId": "devtools-1"}}
+    )
+    with mock.patch("websocket.create_connection", return_value=ws):
+      DevToolsInBrowserClient().open_frontend(self.browser, "elements")
+
+    self.assertEqual(
+      json.loads(ws.send.call_args.args[0]),
+      {
+        "id": 1,
+        "method": "Target.openDevTools",
+        "params": {"targetId": "page-1", "panelId": "elements"},
+      },
+    )
+    ws.close.assert_called_once_with()
+
+  def test_open_frontend_invalid_response(self) -> None:
+    for response, pattern in (
+      ({"id": 1, "error": {"message": "boom"}}, "Failed to open DevTools"),
+      ({"id": 1, "result": {}}, "no targetId"),
+    ):
+      ws = mock.Mock()
+      ws.recv.return_value = json.dumps(response)
+      with self.subTest(response=response):
+        with mock.patch("websocket.create_connection", return_value=ws):
+          with self.assertRaisesRegex(RuntimeError, pattern):
+            DevToolsInBrowserClient().open_frontend(self.browser, "elements")
 
 
 if __name__ == "__main__":
